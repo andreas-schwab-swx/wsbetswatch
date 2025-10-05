@@ -1,0 +1,27 @@
+django
+djangorestframework
+django-cors-headers
+django-environ
+django-extensions
+djlint
+psycopg2-binary
+pillow
+pyOpenSSL
+python-dotenv
+pygments
+webauthn
+Werkzeug
+
+# Web scraping
+requests
+beautifulsoup4
+tqdm
+
+# Reddit API
+praw
+
+# Vector database
+chromadb
+
+# LLM Integration (next step)
+ollama

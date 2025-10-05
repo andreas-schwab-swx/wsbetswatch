@@ -1,0 +1,159 @@
+# Copyright (C) 2025 softworx by andreas schwab
+# Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
+
+# compose.yml for the fin development environment with Django, Vue.js, NGINX and mkcert.
+
+
+services:
+
+  wsbets-django:
+    container_name: wsbets-django
+    build:
+      context: .
+      dockerfile: wsbets-django.Dockerfile
+    image: wsbets-django:3.13
+    hostname: wsbets-django
+    user: 1000:1000
+    #command: python manage.py runserver 0.0.0.0:8000
+    #command: python manage.py runserver_plus 0.0.0.0:8000 --cert-file /home/swx/certs/localhost.pem --key-file /home/swx/certs/localhost-key.pem
+    #command: gunicorn swxtrader.wsgi:application --bind 0.0.0:8000 --workers 3
+    #command: tail -f /dev/null
+    environment:
+      - TZ=Europe/Vienna
+      - DJANGO_ENV=development
+      - VIRTUAL_ENV=/.venv
+    volumes:
+      # Mount the entire repository root for dev-container access to git
+      - ..:/workspace
+      # Directory for Django files
+      - ../code/backend:/code
+      # Directory for additional packages
+      #- ../code/vendor:/vendor
+      # Python virtual environment for VS Code IntelliSense and persistence
+      - wsbets-django-venv:/.venv
+      # Directory for media files (user-uploaded images)
+      #- ../data/containers/wsbets-django/media:/code/media
+      # Data directory
+      - ../data/containers/wsbets-django/data:/data
+      # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
+      - ../data/containers/wsbets-django/host-mounts:/host-mounts
+      # Directory for claude
+      - ../data/containers/wsbets-django/claude:/home/swx/.claude
+      # Directory for codex
+      #- ../data/containers/wsbets-django/codex:/home/swx/.codex
+    networks:
+      - wsbets-net
+    ports:
+      - "8000:8000" # host-port = external:container-port = internal
+    # To access Django directly by webbrowser, you need to use http://127.0.0.1:8000 or http://localhost:8000
+    # If you use https://django-vue.local:8000 you will get an error because of the SSL redirect in nginx
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000\")' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  wsbets-postgres:
+    container_name: wsbets-postgres
+    image: postgres:18-trixie
+    hostname: wsbets-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=wsbetsdb
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password123
+      - POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C
+      - TZ=Europe/Vienna
+    command: postgres -c shared_buffers=256MB -c max_connections=100
+    volumes:
+      - ../data/containers/wsbets-postgres/db:/var/lib/postgresql/18/docker 
+      - ../data/containers/wsbets-postgres/initdb:/docker-entrypoint-initdb.d
+    networks:
+      - wsbets-net
+    ports:
+      - "5432:5432" # host-port = external:container-port = internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wsbetsdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  wsbets-nginx:
+    depends_on:
+      wsbets-django:
+        condition: service_healthy
+      wsbets-pgadmin:
+        condition: service_started
+      # wsbets-vue-dev:
+      #   condition: service_started
+    container_name: wsbets-nginx
+    build:
+      context: .
+      dockerfile: wsbets-nginx.Dockerfile
+    image: wsbets-nginx:1.29
+    hostname: wsbets-nginx
+    # command: tail -f /dev/null
+    volumes:
+      - ../data/containers/wsbets-nginx/conf.d:/etc/nginx/conf.d
+      - ../data/containers/wsbets-nginx/certs/:/etc/nginx/certs/
+    networks:
+      - wsbets-net
+    ports:
+      - "80:80" # host-port = external:container-port = internal for nginx
+      - "443:443" # host-port = external:container-port = internal for nginx
+
+  # mailhog:
+  #   container_name: dv-mailhog
+  #   build:
+  #     context: .
+  #     dockerfile: dv-mailhog.Dockerfile
+  #   image: dv-mailhog:3.22-alpine
+  #   hostname: dv-mailhog
+  #   volumes:
+  #     # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
+  #     - ../data/containers/mailhog:/host-mounts
+  #   networks:
+  #     - dv-net
+  #   ports:
+  #     - "1025:1025" # SMTP host-port = external:container-port = internal
+  #     - "8025:8025" # HTTP host-port = external:container-port = internal
+
+  wsbets-pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: wsbets-pgadmin
+    hostname: wsbets-pgadmin
+    restart: unless-stopped
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=andreas.schwab@softworx.at
+      - PGADMIN_DEFAULT_PASSWORD=admin
+      - PGADMIN_CONFIG_SERVER_MODE=False
+      - TZ=Europe/Vienna
+    volumes:
+      - ../data/containers/wsbets-pgadmin:/var/lib/pgadmin
+    networks:
+      - wsbets-net
+    ports:
+      - "5050:80"
+    depends_on:
+      wsbets-postgres:
+        condition: service_healthy
+
+  wsbets-mkcert:
+    container_name: wsbets-mkcert
+    build:
+      context: .
+      dockerfile: wsbets-mkcert.Dockerfile
+    image: wsbets-mkcert:3.22
+    volumes:
+      - ../data/containers/wsbets-nginx/certs:/certs
+    networks:
+      - wsbets-net
+
+networks:
+  wsbets-net:
+    driver: bridge
+
+volumes:
+  wsbets-django-venv:
