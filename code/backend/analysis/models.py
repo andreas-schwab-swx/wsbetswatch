@@ -11,8 +11,8 @@ class TickerStats(models.Model):
     """
     Aggregated ticker statistics per scrape run.
 
-    Provides quick access to mention counts without querying
-    individual TickerMention records.
+    Provides quick access to mention counts and post metrics
+    without querying individual PostTickerMention records.
     """
     scrape_run = models.ForeignKey(
         'reddit.ScrapeRun',
@@ -28,7 +28,7 @@ class TickerStats(models.Model):
     )
     total_mentions = models.IntegerField(
         default=0,
-        help_text='Total number of mentions across all sources'
+        help_text='Total number of mentions (post + comments)'
     )
     post_mentions = models.IntegerField(
         default=0,
@@ -41,6 +41,26 @@ class TickerStats(models.Model):
     unique_posts = models.IntegerField(
         default=0,
         help_text='Number of unique posts mentioning this ticker'
+    )
+    total_score = models.IntegerField(
+        default=0,
+        help_text='Sum of all post scores mentioning this ticker'
+    )
+    avg_score = models.FloatField(
+        default=0.0,
+        help_text='Average post score for posts mentioning this ticker'
+    )
+    avg_upvote_ratio = models.FloatField(
+        default=0.0,
+        help_text='Average upvote ratio for posts mentioning this ticker'
+    )
+    total_comments = models.IntegerField(
+        default=0,
+        help_text='Sum of num_comments for all posts mentioning this ticker'
+    )
+    controversial_posts = models.IntegerField(
+        default=0,
+        help_text='Number of controversial posts (ratio < 0.7 and comments > 50)'
     )
     created_at = models.DateTimeField(
         auto_now_add=True,

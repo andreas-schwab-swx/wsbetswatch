@@ -73,10 +73,8 @@ RUN mkdir -p $HOST_MOUNTS_DIR /code /.venv /home/$USERNAME/certs && \
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt install -y nodejs
 
-# Install Claude
-RUN npm install -g @anthropic-ai/claude-code@latest
-# Install Codex
-RUN npm install -g @openai/codex@latest
+# Install Claude code and Anthropic codex
+RUN npm install -g @anthropic-ai/claude-code@latest @openai/codex@latest
 
 # Configure root user
 WORKDIR /root

@@ -15,10 +15,10 @@ from django.conf import settings
 class Command(BaseCommand):
     help = 'Test Reddit scraping for all tickers in database'
 
-    MENTION_THRESHOLD = 2
+    MENTION_THRESHOLD = 2  # Minimum mentions to show ticker
     MIN_SCORE = 10  # Minimum upvotes for post to be analyzed
     MIN_TICKER_LENGTH = 2  # Minimum ticker symbol length
-    TIME_WINDOW_DAYS = 5  # Number of days to look back
+    TIME_WINDOW_DAYS = 3  # Number of days to look back
 
     # Blacklist of common words that are also ticker symbols
     TICKER_BLACKLIST = {
@@ -31,9 +31,9 @@ class Command(BaseCommand):
         """
         Execute the test scraping command.
 
-        Searches r/wallstreetbets for the last 24 hours and counts
+        Searches r/wallstreetbets for the last TIME_WINDOW_DAYS days and counts
         ticker mentions without writing to database.
-        Only shows tickers with more than 5 mentions.
+        Only shows tickers with more than MENTION_THRESHOLD mentions.
 
         Args:
             *args: Variable length argument list

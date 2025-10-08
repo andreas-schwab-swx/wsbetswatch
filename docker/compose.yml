@@ -86,6 +86,8 @@ services:
         condition: service_healthy
       wsbets-pgadmin:
         condition: service_started
+      wsbets-code-server:
+        condition: service_healthy
       # wsbets-vue-dev:
       #   condition: service_started
     container_name: wsbets-nginx
@@ -103,6 +105,8 @@ services:
     ports:
       - "80:80" # host-port = external:container-port = internal for nginx
       - "443:443" # host-port = external:container-port = internal for nginx
+      - "5443:5443" # host-port = external:container-port = internal for pgAdmin
+      - "8443:8443" # host-port = external:container-port = internal for code-server
 
   # mailhog:
   #   container_name: dv-mailhog
@@ -129,6 +133,8 @@ services:
       - PGADMIN_DEFAULT_EMAIL=andreas.schwab@softworx.at
       - PGADMIN_DEFAULT_PASSWORD=admin
       - PGADMIN_CONFIG_SERVER_MODE=False
+      - PGADMIN_CONFIG_PROXY_X_HOST_COUNT=1
+      - PGADMIN_CONFIG_PROXY_X_PREFIX_COUNT=1
       - TZ=Europe/Vienna
     volumes:
       - ../data/containers/wsbets-pgadmin:/var/lib/pgadmin
@@ -139,6 +145,81 @@ services:
     depends_on:
       wsbets-postgres:
         condition: service_healthy
+
+
+  wsbets-code-server:
+    image: wsbets-code-server:latest
+    container_name: wsbets-code-server
+    hostname: wsbets-code-server
+    env_file:
+      - .env
+    build:
+      context: .
+      dockerfile: wsbets-code-server.Dockerfile
+      args:
+        USERNAME: swx
+        USER_UID: 1000
+        USER_GID: 10
+    user: "1000:10"
+    environment:
+      - TZ=Europe/Vienna
+      - PASSWORD=${CODE_SERVER_PASSWORD}
+    command: ["/home/swx/.local/bin/code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "password", "--cert", "/home/swx/certs/wsbets-django.pem", "--cert-key", "/home/swx/certs/wsbets-django-key.pem", "/home/swx/project"]
+    volumes:
+      # Mount the entire repository root for dev-container access to git
+      - ..:/workspace
+      # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
+      - ../data/containers/wsbets-code-server/host-mounts:/host-mounts
+      # Codeserver config directory
+      - ../data/containers/wsbets-code-server/config:/home/swx/.local/share/code-server
+      # VS Code extensions and settings
+      - ../data/containers/wsbets-code-server/extensions:/home/swx/.vscode-server
+      - ../data/containers/wsbets-code-server/user-data:/home/swx/.config/Code
+      # Mount certificates for HTTPS
+      - ../data/containers/wsbets-nginx/certs:/home/swx/certs:ro
+    networks:
+      - wsbets-net
+    ports:
+      - "8080:8080"  # Direct HTTPS access to code-server
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsSk https://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  wsbets-ollama:
+    image: ollama/ollama:latest
+    container_name: wsbets-ollama
+    hostname: wsbets-ollama
+    restart: unless-stopped
+    environment:
+      - OLLAMA_MODELS=/root/.ollama/models
+      - TZ=Europe/Vienna
+    ports:
+      - "11434:11434"
+    volumes:
+      - ../data/containers/wsbets-ollama:/root/.ollama
+    networks:
+      - wsbets-net
+
+  # wsbets-openwebui:
+  #   image: ghcr.io/open-webui/open-webui:latest
+  #   container_name: wsbets-openwebui
+  #   hostname: wsbets-openwebui
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - wsbets-ollama
+  #   environment:
+  #     - OLLAMA_BASE_URL=http://wsbets-ollama:11434
+  #     - TZ=Europe/Vienna
+  #   ports:
+  #     - "3000:8080"
+  #   volumes:
+  #     - ../data/containers/wsbets-openwebui:/app/backend/data
+  #   networks:
+  #     - wsbets-net
 
   wsbets-mkcert:
     container_name: wsbets-mkcert

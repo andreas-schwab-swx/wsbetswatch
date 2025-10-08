@@ -27,7 +27,19 @@ else
     mkcert -install
 
     # Generate certificates for localhost and other domains
-    mkcert -key-file ${KEY_FILE} -cert-file ${CERT_FILE} localhost 127.0.0.1 192.168.0.1 192.168.0.101 ::1 wsbets-django.local pgadmin.wsbets-django.local
+    mkcert -key-file ${KEY_FILE} -cert-file ${CERT_FILE} \
+        # Local ip addresses
+        localhost 127.0.0.1 192.168.0.1 192.168.0.101 \
+        # AdHoc alias ip addresses
+        192.168.1.88 192.168.2.1 \
+        # Tailscale ip address
+        100.91.223.62 \
+        # ipv6
+         ::1 \
+         # Hostnames in /etc/hosts
+         wsbets-django.local \
+         pgadmin.wsbets-django.local \
+         code-server.wsbets-django.local
 
     echo "Certificates generated successfully."
 

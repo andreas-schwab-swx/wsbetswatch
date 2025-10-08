@@ -42,6 +42,14 @@ class ScrapeRun(models.Model):
         default='running',
         help_text='Status: running, completed, failed'
     )
+    time_window_days = models.IntegerField(
+        default=5,
+        help_text='Number of days to look back for posts'
+    )
+    min_score = models.IntegerField(
+        default=10,
+        help_text='Minimum post score threshold'
+    )
 
     class Meta:
         ordering = ['-started_at']
@@ -86,6 +94,10 @@ class RedditPost(models.Model):
     score = models.IntegerField(
         help_text='Reddit score (upvotes - downvotes)'
     )
+    upvote_ratio = models.FloatField(
+        default=0.5,
+        help_text='Upvote ratio (0.0 to 1.0) for controversy detection'
+    )
     num_comments = models.IntegerField(
         help_text='Number of comments on the post'
     )
@@ -93,9 +105,11 @@ class RedditPost(models.Model):
         max_length=500,
         help_text='Reddit URL to the post'
     )
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-        help_text='When this record was created in our database'
+    mentioned_tickers = models.ManyToManyField(
+        'stocks.Stock',
+        through='PostTickerMention',
+        related_name='reddit_posts',
+        help_text='Tickers mentioned in this post'
     )
 
     class Meta:
@@ -109,60 +123,40 @@ class RedditPost(models.Model):
         return f"{self.reddit_id}: {self.title[:50]}"
 
 
-class TickerMention(models.Model):
+class PostTickerMention(models.Model):
     """
-    Ticker symbol mention found in posts or comments.
+    Links a post to mentioned tickers with occurrence counts.
 
-    Tracks individual mentions with context for sentiment analysis.
-    Case-sensitive matching for ticker symbols.
+    Tracks how many times a ticker was mentioned in the post itself
+    and in its comments separately for granular analysis.
     """
-    FOUND_IN_CHOICES = [
-        ('title', 'Post Title'),
-        ('content', 'Post Content'),
-        ('comment', 'Comment'),
-    ]
-
-    scrape_run = models.ForeignKey(
-        ScrapeRun,
+    post = models.ForeignKey(
+        RedditPost,
         on_delete=models.CASCADE,
-        related_name='mentions',
-        help_text='The scraping run that found this mention'
+        related_name='ticker_mentions',
+        help_text='The Reddit post'
     )
     stock = models.ForeignKey(
         'stocks.Stock',
         on_delete=models.CASCADE,
-        related_name='mentions',
-        help_text='The stock ticker that was mentioned'
+        related_name='post_mentions',
+        help_text='The mentioned stock ticker'
     )
-    post = models.ForeignKey(
-        RedditPost,
-        on_delete=models.CASCADE,
-        related_name='mentions',
-        help_text='The post where this mention was found'
+    post_mention_count = models.IntegerField(
+        default=0,
+        help_text='Number of mentions in post title and content'
     )
-    mention_text = models.CharField(
-        max_length=20,
-        help_text='Exact text found (e.g., NVDA or $NVDA)'
-    )
-    context = models.TextField(
-        help_text='Surrounding text snippet for context'
-    )
-    found_in = models.CharField(
-        max_length=20,
-        choices=FOUND_IN_CHOICES,
-        help_text='Where in the post/comment the mention was found'
-    )
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-        help_text='When this mention was recorded'
+    comment_mention_count = models.IntegerField(
+        default=0,
+        help_text='Number of mentions in all comments'
     )
 
     class Meta:
-        ordering = ['-created_at']
+        unique_together = [['post', 'stock']]
         indexes = [
-            models.Index(fields=['scrape_run', 'stock']),
-            models.Index(fields=['stock', 'created_at']),
+            models.Index(fields=['stock', 'post']),
         ]
 
     def __str__(self):
-        return f"{self.stock.symbol} in {self.post.reddit_id}"
+        total = self.post_mention_count + self.comment_mention_count
+        return f"{self.stock.symbol} in {self.post.reddit_id}: {total} mentions"

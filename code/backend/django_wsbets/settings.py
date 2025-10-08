@@ -34,7 +34,7 @@ SECRET_KEY = 'django-insecure-^q)b%(@1@dn29z+edqz)_e0z*460+&tj1tkvtg8+1m(0x-s(xc
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['localhost', 'wsbets-django.local']
+ALLOWED_HOSTS = ['127.0.0.1', '192.168.2.1', 'localhost', 'wsbets-django.local']
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
