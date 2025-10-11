@@ -16,9 +16,11 @@ env = environ.Env()
 # 2. BASE_DIR/.env (Production or local development)
 import os
 if os.path.exists('/host-mounts/.env'):
+    print("Loading environment variables from /host-mounts/.env")
     env.read_env('/host-mounts/.env')
 else:
     # Use .env file in project root for production
+    print("Loading environment variables from project root .env file", Path(__file__).resolve().parent.parent.parent.parent)
     env_file = Path(__file__).resolve().parent.parent.parent.parent / '.env'
     if env_file.exists():
         env.read_env(str(env_file))
