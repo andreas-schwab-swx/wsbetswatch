@@ -8,17 +8,16 @@ import os
 import csv
 import requests
 from django.core.management.base import BaseCommand
+from django.conf import settings
 from stocks.models import Stock
 
 
 class Command(BaseCommand):
-    help = 'Download NASDAQ and NYSE stock listings and save to /data/stocks directory'
+    help = 'Download NASDAQ and NYSE stock listings and save to DATA_DIR'
 
     # Data sources
     NASDAQ_URL = 'https://datahub.io/core/nasdaq-listings/_r/-/data/nasdaq-listed-symbols.csv'
     NYSE_URL = 'https://datahub.io/core/nyse-other-listings/_r/-/data/nyse-listed.csv'
-
-    DATA_DIR = '/data/stocks'
 
 
     def handle(self, *args, **options):
@@ -35,18 +34,18 @@ class Command(BaseCommand):
         self.stdout.write('Starting stock listings download...')
 
         # Ensure data directory exists
-        os.makedirs(self.DATA_DIR, exist_ok=True)
+        os.makedirs(settings.DATA_DIR, exist_ok=True)
 
         # Download NASDAQ listings
-        nasdaq_file = os.path.join(self.DATA_DIR, 'nasdaq-listed-symbols.csv')
+        nasdaq_file = os.path.join(settings.DATA_DIR, 'nasdaq-listed-symbols.csv')
         self.download_file(self.NASDAQ_URL, nasdaq_file, 'NASDAQ')
 
         # Download NYSE listings
-        nyse_file = os.path.join(self.DATA_DIR, 'nyse-listed.csv')
+        nyse_file = os.path.join(settings.DATA_DIR, 'nyse-listed.csv')
         self.download_file(self.NYSE_URL, nyse_file, 'NYSE')
 
         self.stdout.write(self.style.SUCCESS('Download completed'))
-        self.stdout.write(f'Files saved to: {self.DATA_DIR}')
+        self.stdout.write(f'Files saved to: {settings.DATA_DIR}')
 
         # Import CSV files into database
         self.stdout.write('\nImporting stocks into database...')

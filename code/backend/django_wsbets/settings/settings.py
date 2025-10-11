@@ -73,11 +73,11 @@ WSGI_APPLICATION = 'django_wsbets.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': env('DB_NAME', default='wsbetsdb'),
-        'USER': env('DB_USER', default='postgres'),
-        'PASSWORD': env('DB_PASSWORD', default='password123'),
-        'HOST': env('DB_HOST', default='wsbets-postgres'),
-        'PORT': env('DB_PORT', default='5432'),
+        'NAME': env('DB_NAME'),
+        'USER': env('DB_USER'),
+        'PASSWORD': env('DB_PASSWORD'),
+        'HOST': env('DB_HOST'),
+        'PORT': env('DB_PORT'),
     }
 }
 
@@ -134,8 +134,12 @@ CSRF_COOKIE_HTTPONLY = False
 
 
 # Reddit API Configuration
-REDDIT_CLIENT_ID = env('REDDIT_CLIENT_ID', default='')
-REDDIT_CLIENT_SECRET = env('REDDIT_CLIENT_SECRET', default='')
-REDDIT_USER_AGENT = env('REDDIT_USER_AGENT', default='wsbets:v1.0')
-REDDIT_USERNAME = env('REDDIT_USERNAME', default='')
-REDDIT_PASSWORD = env('REDDIT_PASSWORD', default='')
+REDDIT_CLIENT_ID = env('REDDIT_CLIENT_ID')
+REDDIT_CLIENT_SECRET = env('REDDIT_CLIENT_SECRET')
+REDDIT_USER_AGENT = env('REDDIT_USER_AGENT')
+REDDIT_USERNAME = env('REDDIT_USERNAME')
+REDDIT_PASSWORD = env('REDDIT_PASSWORD')
+
+
+# Data directories
+DATA_DIR = env('DATA_DIR')

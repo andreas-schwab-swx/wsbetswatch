@@ -6,20 +6,19 @@ These settings are optimized for production deployment.
 
 from .settings import *
 
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('SECRET_KEY')
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
 
 # CORS settings for production
-CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
 
 # CSRF Trusted Origins
-CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
 
 # CSRF Cookie settings for production
 CSRF_COOKIE_SAMESITE = 'Strict'
@@ -36,13 +35,15 @@ SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 # Static files configuration
-STATIC_ROOT = env('STATIC_ROOT', default='/var/www/static/')
+STATIC_ROOT = env('STATIC_ROOT')
 
 # Media files configuration
 MEDIA_URL = '/media/'
-MEDIA_ROOT = env('MEDIA_ROOT', default='/var/www/media/')
+MEDIA_ROOT = env('MEDIA_ROOT')
 
 # Logging configuration for production
+LOG_DIR = env('LOG_DIR')
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
@@ -56,7 +57,7 @@ LOGGING = {
         'file': {
             'level': 'INFO',
             'class': 'logging.handlers.RotatingFileHandler',
-            'filename': '/var/log/wsbetswatch_app/wsbetswatch.log',
+            'filename': f'{LOG_DIR}/wsbetswatch.log',
             'maxBytes': 1024 * 1024 * 15,  # 15MB
             'backupCount': 10,
             'formatter': 'verbose',
