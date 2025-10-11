@@ -5,25 +5,10 @@ Base settings shared across all environments.
 """
 
 from pathlib import Path
-import environ
 
 
-# Initialize environment variables
-env = environ.Env()
-
-# Read .env file - try multiple locations
-# 1. /host-mounts/.env (Docker development)
-# 2. BASE_DIR/.env (Production or local development)
-import os
-if os.path.exists('/host-mounts/.env'):
-    print("Loading environment variables from /host-mounts/.env")
-    env.read_env('/host-mounts/.env')
-else:
-    # Use .env file in project root for production
-    print("Loading environment variables from project root .env file", Path(__file__).resolve().parent.parent.parent.parent)
-    env_file = Path(__file__).resolve().parent.parent.parent.parent / '.env'
-    if env_file.exists():
-        env.read_env(str(env_file))
+# Import env from __init__.py (already initialized and .env loaded)
+from . import env
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent

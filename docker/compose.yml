@@ -20,7 +20,6 @@ services:
     #command: tail -f /dev/null
     environment:
       - TZ=Europe/Vienna
-      - DJANGO_ENV=development
       - VIRTUAL_ENV=/.venv
     volumes:
       # Mount the entire repository root for dev-container access to git

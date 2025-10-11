@@ -9,7 +9,6 @@ FROM python:3.13-trixie
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    DJANGO_ENV=development \
     HOST_MOUNTS_DIR=/host-mounts \
     DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C \
@@ -74,7 +73,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt install -y nodejs
 
 # Install Claude code and Anthropic codex
-RUN npm install -g @anthropic-ai/claude-code@latest @openai/codex@latest
+RUN npm install -g --verbose @anthropic-ai/claude-code@latest @openai/codex@latest
 
 # Configure root user
 WORKDIR /root
