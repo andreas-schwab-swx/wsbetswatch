@@ -8,7 +8,11 @@ set -e  # Exit on any error
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="/home/wsbetswatch/wsbetswatch_app/src"
 DEPLOY_DIR="/home/wsbetswatch/wsbetswatch_app"
+LOG_FILE="/var/log/wsbetswatch/deploy.log"
 REPO_URL="https://${GHUB_TOKEN}@github.com/andreas-schwab-swx/wsbetswatch-backend.git"
+
+# Redirect all output to log file and console
+exec > >(tee -a "$LOG_FILE") 2>&1
 
 echo "Starting deployment..."
 echo "==================================="
