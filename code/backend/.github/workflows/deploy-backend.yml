@@ -17,6 +17,7 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${{ secrets.PROD_SSH_PORT || 22 }}
+          envs: GHUB_TOKEN
           script: |
-            cd /home/wsbetswatch/wsbetswatch_app/src
-            git pull https://${{ secrets.GHUB_TOKEN }}@github.com/andreas-schwab-swx/wsbetswatch-backend.git
+            export GHUB_TOKEN="${{ secrets.GHUB_TOKEN }}"
+            bash /home/wsbetswatch/wsbetswatch_app/deploy.sh
