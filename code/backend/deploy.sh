@@ -11,6 +11,8 @@ DEPLOY_DIR="/home/wsbetswatch/wsbetswatch_app"
 LOG_FILE="/var/log/wsbetswatch/deploy.log"
 REPO_URL="https://${GHUB_TOKEN}@github.com/andreas-schwab-swx/wsbetswatch-backend.git"
 
+echo "Shell: $SHELL"
+
 # Redirect all output to log file and console
 exec > >(tee -a "$LOG_FILE") 2>&1
 
