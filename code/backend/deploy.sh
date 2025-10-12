@@ -21,13 +21,12 @@ echo "Pulling latest changes from repository..."
 git pull "$REPO_URL"
 
 # Move script to parent directory if we're in src/
-if [ "$SCRIPT_DIR" = "$APP_DIR" ]; then
+if [ -f "$APP_DIR/deploy.sh" ]; then
     echo "Moving deploy.sh to parent directory..."
-    cp "$APP_DIR/deploy.sh" "$DEPLOY_DIR/deploy.sh"
+    mv "$APP_DIR/deploy.sh" "$DEPLOY_DIR/deploy.sh"
     chmod +x "$DEPLOY_DIR/deploy.sh"
-    rm "$APP_DIR/deploy.sh"
     echo "Script moved to $DEPLOY_DIR/deploy.sh"
 fi
 
-echo "1Deployment completed successfully!"
+echo "Deployment completed successfully!"
 echo "==================================="
