@@ -16,7 +16,7 @@ echo "Shell: $SHELL"
 # Redirect all output to log file and console
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "Starting deployment..."
+echo "Starting deployment...TESTING"
 echo "==================================="
 
 # Change to application directory
