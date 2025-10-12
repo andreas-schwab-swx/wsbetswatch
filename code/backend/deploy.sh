@@ -20,13 +20,24 @@ cd "$APP_DIR"
 echo "Pulling latest changes from repository..."
 git pull "$REPO_URL"
 
-# Move script to parent directory if we're in src/
+# Move script to parent directory if it exists in src/, then re-execute
 if [ -f "$APP_DIR/deploy.sh" ]; then
     echo "Moving deploy.sh to parent directory..."
     mv "$APP_DIR/deploy.sh" "$DEPLOY_DIR/deploy.sh"
     chmod +x "$DEPLOY_DIR/deploy.sh"
-    echo "Script moved to $DEPLOY_DIR/deploy.sh"
+    echo "Re-executing updated script..."
+    exec "$DEPLOY_DIR/deploy.sh"
 fi
+
+# Activate virtual environment
+echo "Activating virtual environment..."
+source "$DEPLOY_DIR/.venv/bin/activate"
+
+# Run database migrations
+echo "Running database migrations..."
+cd "$APP_DIR"
+python manage.py makemigrations
+python manage.py migrate
 
 echo "Deployment completed successfully!"
 echo "==================================="
