@@ -29,5 +29,5 @@ if [ "$SCRIPT_DIR" = "$APP_DIR" ]; then
     echo "Script moved to $DEPLOY_DIR/deploy.sh"
 fi
 
-echo "Deployment completed successfully!"
+echo "1Deployment completed successfully!"
 echo "==================================="
