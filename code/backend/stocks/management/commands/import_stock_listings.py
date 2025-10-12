@@ -6,10 +6,13 @@ Management command to download and import stock listings from NASDAQ and NYSE.
 """
 import os
 import csv
+import logging
 import requests
 from django.core.management.base import BaseCommand
 from django.conf import settings
 from stocks.models import Stock
+
+logger = logging.getLogger('stocks')
 
 
 class Command(BaseCommand):
@@ -31,7 +34,7 @@ class Command(BaseCommand):
             *args: Variable length argument list
             **options: Arbitrary keyword arguments
         """
-        self.stdout.write('Starting stock listings download...')
+        logger.info('Starting stock listings download...')
 
         # Ensure data directory exists
         os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -44,16 +47,16 @@ class Command(BaseCommand):
         nyse_file = os.path.join(settings.DATA_DIR, 'nyse-listed.csv')
         self.download_file(self.NYSE_URL, nyse_file, 'NYSE')
 
-        self.stdout.write(self.style.SUCCESS('Download completed'))
-        self.stdout.write(f'Files saved to: {settings.DATA_DIR}')
+        logger.info('Download completed')
+        logger.info(f'Files saved to: {settings.DATA_DIR}')
 
         # Import CSV files into database
-        self.stdout.write('\nImporting stocks into database...')
+        logger.info('Importing stocks into database...')
         self.import_csv_to_database(nasdaq_file, 'NASDAQ')
         self.import_csv_to_database(nyse_file, 'NYSE')
 
         total_count = Stock.objects.count()
-        self.stdout.write(self.style.SUCCESS(f'Import completed. Total stocks: {total_count}'))
+        logger.info(f'Import completed. Total stocks: {total_count}')
 
 
     def download_file(self, url, destination, exchange_name):
@@ -75,10 +78,10 @@ class Command(BaseCommand):
             with open(destination, 'wb') as f:
                 f.write(response.content)
 
-            self.stdout.write(self.style.SUCCESS(f'{exchange_name} downloaded: {destination}'))
+            logger.info(f'{exchange_name} downloaded: {destination}')
 
         except requests.exceptions.RequestException as e:
-            self.stdout.write(self.style.ERROR(f'Error downloading {exchange_name}: {e}'))
+            logger.error(f'Error downloading {exchange_name}: {e}')
             raise
 
 
@@ -94,7 +97,7 @@ class Command(BaseCommand):
             Number of stocks imported
         """
         if not os.path.exists(csv_file):
-            self.stdout.write(self.style.ERROR(f'CSV file not found: {csv_file}'))
+            logger.error(f'CSV file not found: {csv_file}')
             return 0
 
         imported_count = 0
@@ -160,13 +163,11 @@ class Command(BaseCommand):
                     else:
                         updated_count += 1
 
-            self.stdout.write(
-                f'{exchange_name}: {imported_count} imported, {updated_count} updated'
-            )
+            logger.info(f'{exchange_name}: {imported_count} imported, {updated_count} updated')
             return imported_count
 
         except Exception as e:
-            self.stdout.write(self.style.ERROR(f'Error importing {exchange_name}: {e}'))
+            logger.error(f'Error importing {exchange_name}: {e}')
             raise
 
 

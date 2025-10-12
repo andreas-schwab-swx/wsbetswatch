@@ -7,9 +7,12 @@ Simple test without database writes.
 """
 import re
 import praw
+import logging
 from datetime import datetime, timedelta, timezone
 from django.core.management.base import BaseCommand
 from django.conf import settings
+
+logger = logging.getLogger('reddit')
 
 
 class Command(BaseCommand):
@@ -41,7 +44,7 @@ class Command(BaseCommand):
         """
         from stocks.models import Stock
 
-        self.stdout.write('Starting test Reddit scrape...')
+        logger.info('Starting test Reddit scrape...')
 
         # Load all tickers from database
         all_stocks = Stock.objects.all().values_list('symbol', flat=True)
@@ -53,18 +56,11 @@ class Command(BaseCommand):
         ]
 
         filtered_count = len(all_stocks) - len(ticker_list)
-        self.stdout.write(f'Loaded {len(ticker_list)} tickers from database ({filtered_count} filtered out)')
+        logger.info(f'Loaded {len(ticker_list)} tickers from database ({filtered_count} filtered out)')
 
         # Initialize Reddit API
-        try:
-            reddit = praw.Reddit(
-                client_id=settings.REDDIT_CLIENT_ID,
-                client_secret=settings.REDDIT_CLIENT_SECRET,
-                user_agent=settings.REDDIT_USER_AGENT,
-            )
-            self.stdout.write('Connected to Reddit API')
-        except Exception as e:
-            self.stdout.write(self.style.ERROR(f'Failed to connect to Reddit: {e}'))
+        reddit = self.initialize_reddit()
+        if not reddit:
             return
 
         # Get r/wallstreetbets
@@ -73,25 +69,64 @@ class Command(BaseCommand):
         # Calculate time threshold
         time_threshold = datetime.now(timezone.utc) - timedelta(days=self.TIME_WINDOW_DAYS)
 
-        # Ticker mention counter and metrics tracking
-        ticker_counts = {ticker: 0 for ticker in ticker_list}
-        ticker_scores = {ticker: 0 for ticker in ticker_list}  # Sum of scores for posts mentioning ticker
-        ticker_ratios = {ticker: [] for ticker in ticker_list}  # List of upvote ratios
-        ticker_comments = {ticker: 0 for ticker in ticker_list}  # Sum of comment counts
+        # Scrape posts and collect metrics
+        ticker_counts, ticker_scores, ticker_ratios, ticker_comments, post_count = self.scrape_posts(
+            subreddit, ticker_list, time_threshold
+        )
 
-        # Scrape new posts from configured time window
+        # Print results
+        self.print_results(post_count, ticker_counts, ticker_scores, ticker_ratios, ticker_comments)
+
+
+    def initialize_reddit(self):
+        """
+        Initialize Reddit API connection.
+
+        Returns:
+            praw.Reddit: Reddit API instance or None if connection failed
+        """
+        try:
+            reddit = praw.Reddit(
+                client_id=settings.REDDIT_CLIENT_ID,
+                client_secret=settings.REDDIT_CLIENT_SECRET,
+                user_agent=settings.REDDIT_USER_AGENT,
+            )
+            logger.info('Connected to Reddit API')
+            return reddit
+        except Exception as e:
+            logger.error(f'Failed to connect to Reddit: {e}')
+            return None
+
+
+    def scrape_posts(self, subreddit, ticker_list, time_threshold):
+        """
+        Scrape posts from subreddit and collect ticker mention metrics.
+
+        Args:
+            subreddit: Reddit subreddit instance
+            ticker_list: List of ticker symbols to search for
+            time_threshold: Datetime threshold for post age
+
+        Returns:
+            Tuple of (ticker_counts, ticker_scores, ticker_ratios, ticker_comments, post_count)
+        """
+        # Initialize metrics
+        ticker_counts = {ticker: 0 for ticker in ticker_list}
+        ticker_scores = {ticker: 0 for ticker in ticker_list}
+        ticker_ratios = {ticker: [] for ticker in ticker_list}
+        ticker_comments = {ticker: 0 for ticker in ticker_list}
+
         post_count = 0
         processed_count = 0
 
-        self.stdout.write(f'\nFetching posts from Reddit (min score: {self.MIN_SCORE})...')
+        logger.info(f'Fetching posts from Reddit (min score: {self.MIN_SCORE})...')
 
         for post in subreddit.new(limit=1000):
             processed_count += 1
 
             # Show progress every 50 posts fetched
             if processed_count % 50 == 0:
-                self.stdout.write(f'  Fetched {processed_count} posts, analyzing {post_count} relevant posts...', ending='\r')
-                self.stdout.flush()
+                logger.debug(f'Fetched {processed_count} posts, analyzing {post_count} relevant posts...')
 
             post_time = datetime.fromtimestamp(post.created_utc, tz=timezone.utc)
 
@@ -107,8 +142,7 @@ class Command(BaseCommand):
 
             # Progress indicator
             if post_count % 5 == 0:
-                self.stdout.write(f'  Analyzing {post_count} posts (score >= {self.MIN_SCORE})...', ending='\r')
-                self.stdout.flush()
+                logger.debug(f'Analyzing {post_count} posts (score >= {self.MIN_SCORE})...')
 
             # Search in title and selftext
             text_to_search = f"{post.title} {post.selftext}"
@@ -122,15 +156,25 @@ class Command(BaseCommand):
                     ticker_ratios[ticker].append(post.upvote_ratio)
                     ticker_comments[ticker] += post.num_comments
 
-        # Clear progress line
-        self.stdout.write('')
+        return ticker_counts, ticker_scores, ticker_ratios, ticker_comments, post_count
 
+
+    def print_results(self, post_count, ticker_counts, ticker_scores, ticker_ratios, ticker_comments):
+        """
+        Print scraping results with ticker statistics.
+
+        Args:
+            post_count: Total number of relevant posts analyzed
+            ticker_counts: Dictionary of ticker mention counts
+            ticker_scores: Dictionary of total scores per ticker
+            ticker_ratios: Dictionary of upvote ratios per ticker
+            ticker_comments: Dictionary of total comments per ticker
+        """
         # Filter tickers with more than threshold mentions
         filtered_tickers = {ticker: count for ticker, count in ticker_counts.items() if count >= self.MENTION_THRESHOLD}
 
-        # Print results
-        self.stdout.write(f'\nScraped {post_count} posts (with score >= {self.MIN_SCORE}) from last {self.TIME_WINDOW_DAYS} days')
-        self.stdout.write(f'\nTickers mentioned at least {self.MENTION_THRESHOLD} times:')
+        logger.info(f'Scraped {post_count} posts (with score >= {self.MIN_SCORE}) from last {self.TIME_WINDOW_DAYS} days')
+        logger.info(f'Tickers mentioned at least {self.MENTION_THRESHOLD} times:')
 
         if filtered_tickers:
             for ticker, count in sorted(filtered_tickers.items(), key=lambda x: x[1], reverse=True):
@@ -142,7 +186,7 @@ class Command(BaseCommand):
                 # Calculate controversy indicator (low ratio = controversial)
                 controversy = 'CONTROVERSIAL' if avg_ratio < 0.7 and total_comments > 50 else ''
 
-                self.stdout.write(
+                logger.info(
                     f'  {ticker}: {count} mentions | '
                     f'score: {total_score} (avg: {avg_score:.0f}) | '
                     f'ratio: {avg_ratio:.0%} | '
@@ -150,7 +194,7 @@ class Command(BaseCommand):
                     f'{controversy}'
                 )
         else:
-            self.stdout.write(f'  No tickers found with more than {self.MENTION_THRESHOLD} mentions')
+            logger.info(f'  No tickers found with more than {self.MENTION_THRESHOLD} mentions')
 
 
     def find_ticker_mentions(self, text, ticker):

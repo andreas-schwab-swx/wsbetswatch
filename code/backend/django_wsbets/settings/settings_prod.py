@@ -6,6 +6,10 @@ These settings are optimized for production deployment.
 
 from .settings import *
 
+
+
+
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 
@@ -14,11 +18,29 @@ SECRET_KEY = env('SECRET_KEY')
 
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
 
+
+
+
+
 # CORS settings for production
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
 
+
+
+
+
+
+
+
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
+
+
+
+
+
+
+
 
 # CSRF Cookie settings for production
 CSRF_COOKIE_SAMESITE = 'Strict'
@@ -53,6 +75,10 @@ LOGGING = {
             'style': '{',
         },
     },
+
+
+
+
     'handlers': {
         'file': {
             'level': 'INFO',
@@ -74,6 +100,21 @@ LOGGING = {
     },
     'loggers': {
         'django': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'reddit': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'stocks': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'analysis': {
             'handlers': ['file', 'console'],
             'level': 'INFO',
             'propagate': False,

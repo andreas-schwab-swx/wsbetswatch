@@ -34,6 +34,8 @@ services:
       #- ../data/containers/wsbets-django/media:/code/media
       # Data directory
       - ../data/containers/wsbets-django/data:/data
+      # Log directory
+      - ../data/containers/wsbets-django/log:/var/log/wsbets-django
       # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
       - ../data/containers/wsbets-django/host-mounts:/host-mounts
       # Directory for claude
