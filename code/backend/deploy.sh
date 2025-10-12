@@ -8,7 +8,7 @@ set -e  # Exit on any error
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="/home/wsbetswatch/wsbetswatch_app/src"
 DEPLOY_DIR="/home/wsbetswatch/wsbetswatch_app"
-LOG_FILE="/var/log/wsbetswatch/deploy.log"
+LOG_FILE="/var/log/wsbetswatch_app/deploy.log"
 REPO_URL="https://${GHUB_TOKEN}@github.com/andreas-schwab-swx/wsbetswatch-backend.git"
 
 echo "Shell: $SHELL"
@@ -17,7 +17,7 @@ echo "Shell: $SHELL"
 exec 1> >(tee -a "$LOG_FILE")
 exec 2>&1
 
-echo "Starting deployment...TESTING" 2>&1 | tee -a "$LOG_FILE"
+echo "Starting deployment...TESTING"
 echo "==================================="
 
 # Change to application directory
