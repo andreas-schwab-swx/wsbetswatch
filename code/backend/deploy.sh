@@ -17,7 +17,7 @@ echo "Shell: $SHELL"
 exec 1> >(tee -a "$LOG_FILE")
 exec 2>&1
 
-echo "Starting deployment...TESTING"
+echo "Starting deployment...TESTING" 2>&1 | tee -a "$LOG_FILE"
 echo "==================================="
 
 # Change to application directory
