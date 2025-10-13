@@ -29,6 +29,10 @@ class ScrapeRun(models.Model):
         blank=True,
         help_text='When the scraping run completed'
     )
+    comments_count = models.IntegerField(
+        default=0,
+        help_text='Total number of comments on all scraped posts'
+    )    
     posts_scraped = models.IntegerField(
         default=0,
         help_text='Number of posts scraped in this run'
@@ -36,10 +40,6 @@ class ScrapeRun(models.Model):
     comments_scraped = models.IntegerField(
         default=0,
         help_text='Number of comments scraped in this run'
-    )
-    comments_count = models.IntegerField(
-        default=0,
-        help_text='Total number of comments on all scraped posts'
     )
     status = models.CharField(
         max_length=20,
@@ -95,25 +95,9 @@ class RedditPost(models.Model):
     created_utc = models.DateTimeField(
         help_text='When the post was created on Reddit'
     )
-    score = models.IntegerField(
-        help_text='Reddit score (upvotes - downvotes)'
-    )
-    upvote_ratio = models.FloatField(
-        default=0.5,
-        help_text='Upvote ratio (0.0 to 1.0) for controversy detection'
-    )
-    comments_count = models.IntegerField(
-        help_text='Number of comments on the post'
-    )
     url = models.URLField(
         max_length=500,
         help_text='Reddit URL to the post'
-    )
-    mentioned_tickers = models.ManyToManyField(
-        'stocks.Stock',
-        through='PostTickerMention',
-        related_name='reddit_posts',
-        help_text='Tickers mentioned in this post'
     )
 
     class Meta:
@@ -127,25 +111,94 @@ class RedditPost(models.Model):
         return f"{self.reddit_id}: {self.title[:50]}"
 
 
-class PostTickerMention(models.Model):
+class PostSnapshot(models.Model):
     """
-    Links a post to mentioned tickers with occurrence counts.
+    Daily snapshot of post metrics.
 
-    Tracks how many times a ticker was mentioned in the post itself
-    and in its comments separately for granular analysis.
+    Tracks how a post develops over time by capturing metrics
+    at each scraping run. Used for trend analysis and identifying
+    posts that are gaining or losing momentum.
     """
     post = models.ForeignKey(
         RedditPost,
         on_delete=models.CASCADE,
-        related_name='ticker_mentions',
+        related_name='snapshots',
+        help_text='The Reddit post this snapshot belongs to'
+    )
+    snapshot_date = models.DateField(
+        help_text='Date of this snapshot (typically the scrape date)'
+    )
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.CASCADE,
+        related_name='post_snapshots',
+        help_text='The scraping run that captured this snapshot'
+    )
+
+    # Absolute metrics at snapshot time
+    score = models.IntegerField(
+        help_text='Reddit score (upvotes - downvotes) at snapshot time'
+    )
+    comments_count = models.IntegerField(
+        help_text='Number of comments at snapshot time'
+    )
+    upvote_ratio = models.FloatField(
+        help_text='Upvote ratio (0.0 to 1.0) at snapshot time'
+    )
+
+    # Deltas (changes since last snapshot)
+    score_delta = models.IntegerField(
+        default=0,
+        help_text='Change in score since previous snapshot'
+    )
+    comments_delta = models.IntegerField(
+        default=0,
+        help_text='Change in comments since previous snapshot'
+    )
+
+    class Meta:
+        ordering = ['-snapshot_date']
+        unique_together = [['post', 'snapshot_date']]
+        indexes = [
+            models.Index(fields=['snapshot_date', '-score_delta']),
+            models.Index(fields=['post', 'snapshot_date']),
+        ]
+
+    def __str__(self):
+        return f"{self.post.reddit_id} on {self.snapshot_date}: score={self.score} (Δ{self.score_delta})"
+
+
+class PostTickerMentionSnapshot(models.Model):
+    """
+    Daily snapshot of ticker mentions per post.
+
+    Tracks which tickers were mentioned in which posts on a specific day,
+    with counts and metrics for trend analysis. Replaces the static
+    PostTickerMention model to enable temporal tracking.
+    """
+    post = models.ForeignKey(
+        RedditPost,
+        on_delete=models.CASCADE,
+        related_name='ticker_mention_snapshots',
         help_text='The Reddit post'
     )
     stock = models.ForeignKey(
         'stocks.Stock',
         on_delete=models.CASCADE,
-        related_name='post_mentions',
+        related_name='post_mention_snapshots',
         help_text='The mentioned stock ticker'
     )
+    snapshot_date = models.DateField(
+        help_text='Date of this snapshot'
+    )
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.CASCADE,
+        related_name='ticker_mention_snapshots',
+        help_text='The scraping run that captured this snapshot'
+    )
+
+    # Mention counts
     post_mention_count = models.IntegerField(
         default=0,
         help_text='Number of mentions in post title and content'
@@ -155,12 +208,106 @@ class PostTickerMention(models.Model):
         help_text='Number of mentions in all comments'
     )
 
+    # Deltas (changes since last snapshot)
+    post_mention_delta = models.IntegerField(
+        default=0,
+        help_text='Change in post mentions since previous snapshot'
+    )
+    comment_mention_delta = models.IntegerField(
+        default=0,
+        help_text='Change in comment mentions since previous snapshot'
+    )
+
     class Meta:
-        unique_together = [['post', 'stock']]
+        ordering = ['-snapshot_date', '-post_mention_count']
+        unique_together = [['post', 'stock', 'snapshot_date']]
         indexes = [
-            models.Index(fields=['stock', 'post']),
+            models.Index(fields=['stock', 'snapshot_date']),
+            models.Index(fields=['post', 'snapshot_date']),
+            models.Index(fields=['snapshot_date', '-post_mention_count']),
         ]
 
     def __str__(self):
         total = self.post_mention_count + self.comment_mention_count
-        return f"{self.stock.symbol} in {self.post.reddit_id}: {total} mentions"
+        return f"{self.stock.symbol} in {self.post.reddit_id} on {self.snapshot_date}: {total} mentions"
+
+
+class DailyTickerAggregate(models.Model):
+    """
+    Daily aggregated ticker statistics across all posts.
+
+    This is a PostgreSQL materialized view that aggregates all ticker mentions
+    per day for fast querying. The view is refreshed after each scrape run.
+
+    Provides daily summaries showing which tickers are trending based on
+    mention counts, post engagement, and sentiment indicators.
+    """
+    stock = models.ForeignKey(
+        'stocks.Stock',
+        on_delete=models.DO_NOTHING,
+        related_name='daily_aggregates',
+        help_text='The stock ticker'
+    )
+    snapshot_date = models.DateField(
+        help_text='Date of this aggregate'
+    )
+
+    # Mention metrics
+    total_mentions = models.IntegerField(
+        help_text='Total mentions across all posts on this day'
+    )
+    posts_count = models.IntegerField(
+        help_text='Number of posts mentioning this ticker'
+    )
+
+    # Score metrics (from PostSnapshot)
+    total_score = models.IntegerField(
+        help_text='Sum of scores from all posts mentioning this ticker'
+    )
+    avg_score = models.FloatField(
+        help_text='Average score of posts mentioning this ticker'
+    )
+
+    # Comment metrics (from PostSnapshot)
+    total_comments = models.IntegerField(
+        help_text='Sum of comments from all posts mentioning this ticker'
+    )
+
+    # Sentiment metrics
+    avg_upvote_ratio = models.FloatField(
+        help_text='Average upvote ratio across all posts mentioning this ticker'
+    )
+
+    # Deltas (changes since previous day)
+    mentions_delta = models.IntegerField(
+        default=0,
+        help_text='Change in total mentions since previous day'
+    )
+    posts_delta = models.IntegerField(
+        default=0,
+        help_text='Change in number of posts since previous day'
+    )
+
+    class Meta:
+        managed = False  # This is a materialized view, not a regular table
+        db_table = 'reddit_daily_ticker_aggregate'
+        ordering = ['-snapshot_date', '-total_mentions']
+        indexes = [
+            models.Index(fields=['snapshot_date', '-total_mentions']),
+            models.Index(fields=['stock', 'snapshot_date']),
+        ]
+
+    def __str__(self):
+        return f"{self.stock.symbol} on {self.snapshot_date}: {self.total_mentions} mentions in {self.posts_count} posts"
+
+    @classmethod
+    def refresh(cls):
+        """
+        Refresh the materialized view with latest data.
+
+        Call this method after scraping to update the aggregated statistics.
+        """
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute('REFRESH MATERIALIZED VIEW reddit_daily_ticker_aggregate')

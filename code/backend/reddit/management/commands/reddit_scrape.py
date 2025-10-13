@@ -78,7 +78,7 @@ class Command(BaseCommand):
 
         # Scrape posts and collect metrics
         ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count = self.scrape_posts(
-            subreddit, ticker_list, time_threshold
+            subreddit, ticker_list, time_threshold, scrape_run
         )
 
         # Print results
@@ -87,6 +87,11 @@ class Command(BaseCommand):
         # Complete scrape run
         self.complete_scrape_run(scrape_run, posts_count, tcomments_count, 'completed')
         logger.info(f'Scrape run {scrape_run.run_id} completed')
+
+        # Refresh materialized view
+        logger.info('Refreshing daily ticker aggregate view...')
+        self.refresh_ticker_aggregates()
+        logger.info('Daily ticker aggregate view refreshed')
 
 
     def create_scrape_run(self):
@@ -151,7 +156,7 @@ class Command(BaseCommand):
             return None
 
 
-    def scrape_posts(self, subreddit, ticker_list, time_threshold):
+    def scrape_posts(self, subreddit, ticker_list, time_threshold, scrape_run):
         """
         Scrape posts from subreddit and collect ticker mention metrics.
 
@@ -159,6 +164,7 @@ class Command(BaseCommand):
             subreddit: Reddit subreddit instance
             ticker_list: List of ticker symbols to search for
             time_threshold: Datetime threshold for post age
+            scrape_run: ScrapeRun instance to associate posts with
 
         Returns:
             Tuple of (ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count)
@@ -195,12 +201,18 @@ class Command(BaseCommand):
             posts_count += 1
             tcomments_count += post.num_comments
 
+            # Save post to database
+            self.save_post(post, scrape_run)
+
             # Progress indicator
             if posts_count % 5 == 0:
                 logger.debug(f'Analyzing {posts_count} posts (score >= {self.MIN_SCORE})...')
 
             # Search in title and selftext
             text_to_search = f"{post.title} {post.selftext}"
+
+            # Save post to database first to get reddit_post instance
+            reddit_post = self.get_reddit_post(post.id)
 
             # Count ticker mentions in post
             for ticker in ticker_list:
@@ -211,7 +223,160 @@ class Command(BaseCommand):
                     ticker_ratios[ticker].append(post.upvote_ratio)
                     pcomments_count[ticker] += post.num_comments
 
+                    # Create ticker mention snapshot
+                    self.create_ticker_mention_snapshot(
+                        reddit_post=reddit_post,
+                        ticker=ticker,
+                        mention_count=len(mentions),
+                        scrape_run=scrape_run
+                    )
+
         return ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count
+
+
+    def get_reddit_post(self, reddit_id):
+        """
+        Get RedditPost instance by reddit_id.
+
+        Args:
+            reddit_id: Reddit post ID
+
+        Returns:
+            RedditPost instance or None if not found
+        """
+        from reddit.models import RedditPost
+
+        try:
+            return RedditPost.objects.get(reddit_id=reddit_id)
+        except RedditPost.DoesNotExist:
+            logger.error(f'RedditPost {reddit_id} not found in database')
+            return None
+
+
+    def save_post(self, post, scrape_run):
+        """
+        Save Reddit post to database and create daily snapshot.
+
+        Args:
+            post: Reddit post object from PRAW
+            scrape_run: ScrapeRun instance to associate post with
+        """
+        from reddit.models import RedditPost, PostSnapshot
+        from django.utils import timezone
+
+        post_time = datetime.fromtimestamp(post.created_utc, tz=dt_timezone.utc)
+
+        reddit_post, created = RedditPost.objects.update_or_create(
+            reddit_id=post.id,
+            defaults={
+                'scrape_run': scrape_run,
+                'title': post.title[:500],  # Truncate to max_length
+                'content': post.selftext,
+                'author': str(post.author) if post.author else '[deleted]',
+                'created_utc': post_time,
+                'url': post.url[:500],  # Truncate to max_length
+            }
+        )
+
+        # Create daily snapshot
+        self.create_post_snapshot(reddit_post, post, scrape_run)
+
+
+    def create_post_snapshot(self, reddit_post, post, scrape_run):
+        """
+        Create or update daily snapshot for a post with delta calculations.
+
+        Args:
+            reddit_post: RedditPost model instance
+            post: Reddit post object from PRAW
+            scrape_run: ScrapeRun instance
+        """
+        from reddit.models import PostSnapshot
+        from django.utils import timezone
+
+        snapshot_date = timezone.now().date()
+
+        # Get previous snapshot to calculate deltas
+        previous_snapshot = PostSnapshot.objects.filter(
+            post=reddit_post
+        ).order_by('-snapshot_date').first()
+
+        # Calculate deltas
+        if previous_snapshot:
+            score_delta = post.score - previous_snapshot.score
+            comments_delta = post.num_comments - previous_snapshot.comments_count
+        else:
+            # First snapshot: deltas are the current values
+            score_delta = post.score
+            comments_delta = post.num_comments
+
+        # Create or update snapshot for today
+        PostSnapshot.objects.update_or_create(
+            post=reddit_post,
+            snapshot_date=snapshot_date,
+            defaults={
+                'scrape_run': scrape_run,
+                'score': post.score,
+                'comments_count': post.num_comments,
+                'upvote_ratio': post.upvote_ratio,
+                'score_delta': score_delta,
+                'comments_delta': comments_delta,
+            }
+        )
+
+
+    def create_ticker_mention_snapshot(self, reddit_post, ticker, mention_count, scrape_run):
+        """
+        Create or update daily snapshot for a ticker mention in a post.
+
+        Args:
+            reddit_post: RedditPost model instance
+            ticker: Ticker symbol string
+            mention_count: Number of mentions in this post
+            scrape_run: ScrapeRun instance
+        """
+        from reddit.models import PostTickerMentionSnapshot
+        from stocks.models import Stock
+        from django.utils import timezone
+
+        snapshot_date = timezone.now().date()
+
+        # Get stock instance
+        try:
+            stock = Stock.objects.get(symbol=ticker)
+        except Stock.DoesNotExist:
+            logger.warning(f'Stock {ticker} not found in database')
+            return
+
+        # Get previous snapshot to calculate deltas
+        previous_snapshot = PostTickerMentionSnapshot.objects.filter(
+            post=reddit_post,
+            stock=stock
+        ).order_by('-snapshot_date').first()
+
+        # Calculate deltas
+        if previous_snapshot:
+            post_mention_delta = mention_count - previous_snapshot.post_mention_count
+            # comment_mention_delta will be 0 for now (we don't scrape comments yet)
+            comment_mention_delta = 0
+        else:
+            # First snapshot: deltas are the current values
+            post_mention_delta = mention_count
+            comment_mention_delta = 0
+
+        # Create or update snapshot for today
+        PostTickerMentionSnapshot.objects.update_or_create(
+            post=reddit_post,
+            stock=stock,
+            snapshot_date=snapshot_date,
+            defaults={
+                'scrape_run': scrape_run,
+                'post_mention_count': mention_count,
+                'comment_mention_count': 0,  # Will be populated when we scrape comments
+                'post_mention_delta': post_mention_delta,
+                'comment_mention_delta': comment_mention_delta,
+            }
+        )
 
 
     def print_results(self, posts_count, ticker_counts, ticker_scores, ticker_ratios, pcomments_count):
@@ -250,6 +415,20 @@ class Command(BaseCommand):
                 )
         else:
             logger.info(f'  No tickers found with more than {self.MENTION_THRESHOLD} mentions')
+
+
+    def refresh_ticker_aggregates(self):
+        """
+        Refresh the materialized view for daily ticker aggregates.
+
+        This updates the aggregated statistics after scraping is complete.
+        """
+        from reddit.models import DailyTickerAggregate
+
+        try:
+            DailyTickerAggregate.refresh()
+        except Exception as e:
+            logger.error(f'Failed to refresh daily ticker aggregates: {e}')
 
 
     def find_ticker_mentions(self, text, ticker):
