@@ -156,6 +156,12 @@ class PostSnapshot(models.Model):
         help_text='Change in comments since previous snapshot'
     )
 
+    # Data quality flag
+    is_synthetic = models.BooleanField(
+        default=False,
+        help_text='True if this snapshot was synthetically reconstructed from historical data'
+    )
+
     class Meta:
         ordering = ['-snapshot_date']
         unique_together = [['post', 'snapshot_date']]
@@ -216,6 +222,12 @@ class PostTickerMentionSnapshot(models.Model):
     comment_mention_delta = models.IntegerField(
         default=0,
         help_text='Change in comment mentions since previous snapshot'
+    )
+
+    # Data quality flag
+    is_synthetic = models.BooleanField(
+        default=False,
+        help_text='True if this snapshot was synthetically reconstructed from historical data'
     )
 
     class Meta:
