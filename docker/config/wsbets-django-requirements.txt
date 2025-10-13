@@ -20,6 +20,9 @@ tqdm
 # Reddit API
 praw
 
+# Scientific computing (for Beta distribution in historical scraping)
+scipy
+
 # Vector database
 chromadb
 

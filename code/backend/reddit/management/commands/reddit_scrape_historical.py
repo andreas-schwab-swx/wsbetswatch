@@ -37,38 +37,28 @@ class Command(BaseCommand):
     }
 
 
-    def add_arguments(self, parser):
-        """Add command line arguments."""
-        parser.add_argument(
-            '--days',
-            type=int,
-            default=365,
-            help='Number of days to look back (default: 365)'
-        )
-        parser.add_argument(
-            '--limit',
-            type=int,
-            default=400,
-            help='Maximum number of posts to scrape (default: 400, ~6 minutes)'
-        )
-
-
     def handle(self, *args, **options):
         """
         Execute historical scraping with synthetic snapshot generation.
 
-        Continues from the oldest post in database by deleting it and re-scraping.
-        This makes the scraper resumable and robust against interruptions.
-
-        Args:
-            *args: Variable length argument list
-            **options: Arbitrary keyword arguments (days, limit)
+        Automatically detects if PostQueue has unprocessed posts and processes them.
+        Otherwise continues from the oldest post in database by deleting it and re-scraping.
         """
         from stocks.models import Stock
-        from reddit.models import ScrapeRun, RedditPost
+        from reddit.models import PostQueue
 
-        self.TIME_WINDOW_DAYS = options['days']
-        post_limit = options['limit']
+        # Check if we have unprocessed posts in queue
+        unprocessed_count = PostQueue.objects.filter(processed=False).count()
+
+        if unprocessed_count > 0:
+            logger.info(f'Found {unprocessed_count} unprocessed posts in queue, processing from queue...')
+            self.process_from_queue()
+            return
+
+        # No queue posts, proceed with regular scraping
+        # Fixed settings - no parameters needed
+        self.TIME_WINDOW_DAYS = 365
+        post_limit = 400
 
         logger.info(f'Starting historical Reddit scrape ({self.TIME_WINDOW_DAYS} days, limit={post_limit})...')
 
@@ -123,6 +113,89 @@ class Command(BaseCommand):
         # Complete scrape run
         self.complete_scrape_run(scrape_run, posts_count, tcomments_count, 'completed')
         logger.info(f'Scrape run {scrape_run.run_id} completed: {posts_count} posts processed')
+
+        # Refresh materialized view
+        logger.info('Refreshing daily ticker aggregate view...')
+        self.refresh_ticker_aggregates()
+        logger.info('Daily ticker aggregate view refreshed')
+
+
+    def process_from_queue(self):
+        """
+        Process posts from PostQueue instead of fetching from Reddit.
+
+        Fetches unprocessed posts from queue, loads full details from Reddit API,
+        creates synthetic snapshots, and marks posts as processed.
+        """
+        from stocks.models import Stock
+        from reddit.models import ScrapeRun, PostQueue
+
+        # Create scrape run
+        scrape_run = self.create_scrape_run()
+        logger.info(f'Created scrape run: {scrape_run.run_id}')
+
+        # Load all tickers
+        all_stocks = Stock.objects.all().values_list('symbol', flat=True)
+        ticker_list = [
+            ticker for ticker in all_stocks
+            if len(ticker) > self.MIN_TICKER_LENGTH and ticker not in self.TICKER_BLACKLIST
+        ]
+        logger.info(f'Loaded {len(ticker_list)} tickers from database')
+
+        # Initialize Reddit API
+        reddit = self.initialize_reddit()
+        if not reddit:
+            self.complete_scrape_run(scrape_run, 0, 0, 'failed')
+            return
+
+        # Get unprocessed posts from queue
+        queue_posts = PostQueue.objects.filter(processed=False).order_by('created_utc')
+        total_queue = queue_posts.count()
+        logger.info(f'Processing {total_queue} posts from queue...')
+
+        posts_processed = 0
+        posts_skipped = 0
+        tcomments_count = 0
+
+        for queue_post in queue_posts:
+            try:
+                # Fetch full post details from Reddit by ID
+                submission = reddit.submission(id=queue_post.reddit_id)
+
+                # Skip posts below MIN_SCORE
+                if submission.score < self.MIN_SCORE:
+                    queue_post.processed = True
+                    queue_post.save()
+                    posts_skipped += 1
+                    continue
+
+                # Process post with synthetic snapshots
+                self.process_historical_post(submission, ticker_list, scrape_run)
+                tcomments_count += submission.num_comments
+
+                # Mark as processed
+                queue_post.processed = True
+                queue_post.save()
+
+                posts_processed += 1
+
+                # Progress logging
+                if posts_processed % 50 == 0:
+                    logger.info(f'Processed {posts_processed}/{total_queue} posts from queue...')
+
+                # Rate limiting
+                if posts_processed % self.BATCH_SIZE == 0:
+                    logger.info(f'Processed {posts_processed} posts, pausing for {self.RATE_LIMIT_PAUSE}s (rate limit)...')
+                    time.sleep(self.RATE_LIMIT_PAUSE)
+
+            except Exception as e:
+                logger.error(f'Failed to process queue post {queue_post.reddit_id}: {e}')
+                # Don't mark as processed so we can retry later
+                continue
+
+        # Complete scrape run
+        self.complete_scrape_run(scrape_run, posts_processed, tcomments_count, 'completed')
+        logger.info(f'Queue processing completed: {posts_processed} processed, {posts_skipped} skipped (low score)')
 
         # Refresh materialized view
         logger.info('Refreshing daily ticker aggregate view...')
