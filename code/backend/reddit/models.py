@@ -15,10 +15,10 @@ class ScrapeRun(models.Model):
     to identify and group all data collected in that session.
     """
     run_id = models.CharField(
-        max_length=20,
+        max_length=13,
         unique=True,
         primary_key=True,
-        help_text='Unique identifier: YYMMDD-HHMM (e.g., 250611-1845)'
+        help_text='Unique identifier: YYMMDD-HHMMSS (e.g., 250611-184500)'
     )
     started_at = models.DateTimeField(
         auto_now_add=True,
@@ -37,13 +37,17 @@ class ScrapeRun(models.Model):
         default=0,
         help_text='Number of comments scraped in this run'
     )
+    comments_count = models.IntegerField(
+        default=0,
+        help_text='Total number of comments on all scraped posts'
+    )
     status = models.CharField(
         max_length=20,
         default='running',
         help_text='Status: running, completed, failed'
     )
     time_window_days = models.IntegerField(
-        default=5,
+        default=3,
         help_text='Number of days to look back for posts'
     )
     min_score = models.IntegerField(
@@ -98,7 +102,7 @@ class RedditPost(models.Model):
         default=0.5,
         help_text='Upvote ratio (0.0 to 1.0) for controversy detection'
     )
-    num_comments = models.IntegerField(
+    comments_count = models.IntegerField(
         help_text='Number of comments on the post'
     )
     url = models.URLField(

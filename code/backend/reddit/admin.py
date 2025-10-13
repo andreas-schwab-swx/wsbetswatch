@@ -10,7 +10,7 @@ from .models import ScrapeRun, RedditPost, PostTickerMention
 
 @admin.register(ScrapeRun)
 class ScrapeRunAdmin(admin.ModelAdmin):
-    list_display = ['run_id', 'started_at', 'completed_at', 'status', 'posts_scraped', 'comments_scraped', 'time_window_days', 'min_score']
+    list_display = ['run_id', 'started_at', 'completed_at', 'status', 'posts_scraped', 'comments_scraped', 'comments_count', 'time_window_days', 'min_score']
     list_filter = ['status', 'started_at']
     search_fields = ['run_id']
     readonly_fields = ['started_at', 'completed_at']
@@ -19,7 +19,7 @@ class ScrapeRunAdmin(admin.ModelAdmin):
 
 @admin.register(RedditPost)
 class RedditPostAdmin(admin.ModelAdmin):
-    list_display = ['reddit_id', 'title', 'author', 'score', 'upvote_ratio', 'num_comments', 'created_utc', 'scrape_run']
+    list_display = ['reddit_id', 'title', 'author', 'score', 'upvote_ratio', 'comments_count', 'created_utc', 'scrape_run']
     list_filter = ['scrape_run', 'created_utc']
     search_fields = ['reddit_id', 'title', 'author']
     ordering = ['-created_utc']

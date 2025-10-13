@@ -23,10 +23,8 @@ env_file_prod = Path(__file__).resolve().parent.parent.parent.parent / '.env'
 env_file_dev = Path('/host-mounts/.env')
 
 if env_file_prod.exists():
-    print(f"Loading .env from: {env_file_prod}")
     env.read_env(str(env_file_prod))
 elif env_file_dev.exists():
-    print(f"Loading .env from: {env_file_dev}")
     env.read_env(str(env_file_dev))
 else:
     print("ERROR: No .env file found!")
@@ -34,7 +32,6 @@ else:
 
 # Get DJANGO_ENV from .env file
 django_env = env('DJANGO_ENV')
-print(f"DJANGO_ENV={django_env}")
 
 # Dynamically import settings based on DJANGO_ENV
 if django_env == 'prod':
