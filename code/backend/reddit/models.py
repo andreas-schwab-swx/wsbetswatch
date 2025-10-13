@@ -323,3 +323,48 @@ class DailyTickerAggregate(models.Model):
 
         with connection.cursor() as cursor:
             cursor.execute('REFRESH MATERIALIZED VIEW reddit_daily_ticker_aggregate')
+
+
+class PostQueue(models.Model):
+    """
+    Queue of Reddit post IDs to be processed.
+
+    Lightweight model to store post IDs during bulk collection phase.
+    Posts are marked as processed once full details have been scraped.
+    """
+    reddit_id = models.CharField(
+        max_length=20,
+        unique=True,
+        db_index=True,
+        help_text='Reddit post ID'
+    )
+    created_utc = models.DateTimeField(
+        help_text='When the post was created on Reddit'
+    )
+    score = models.IntegerField(
+        help_text='Initial score when collected'
+    )
+    title = models.CharField(
+        max_length=500,
+        help_text='Post title'
+    )
+    processed = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='Whether this post has been fully processed with details'
+    )
+    collected_at = models.DateTimeField(
+        auto_now_add=True,
+        help_text='When this post ID was collected'
+    )
+
+    class Meta:
+        ordering = ['created_utc']
+        indexes = [
+            models.Index(fields=['processed', 'created_utc']),
+            models.Index(fields=['reddit_id']),
+        ]
+
+    def __str__(self):
+        status = 'Processed' if self.processed else 'Pending'
+        return f"{self.reddit_id} ({status}) - {self.title[:50]}"
