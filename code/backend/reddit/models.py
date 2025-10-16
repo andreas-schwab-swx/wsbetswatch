@@ -92,6 +92,20 @@ class RedditPost(models.Model):
         max_length=100,
         help_text='Reddit username of post author'
     )
+    stickied = models.BooleanField(
+        default=False,
+        help_text='Whether post is pinned by moderator'
+    )
+    locked = models.BooleanField(
+        default=False,
+        help_text='Whether comments are disabled'
+    )
+    distinguished = models.CharField(
+        max_length=20,
+        null=True,
+        blank=True,
+        help_text='Distinguished status (e.g., moderator, admin)'
+    )
     created_utc = models.DateTimeField(
         help_text='When the post was created on Reddit'
     )
@@ -109,6 +123,61 @@ class RedditPost(models.Model):
 
     def __str__(self):
         return f"{self.reddit_id}: {self.title[:50]}"
+
+
+class RedditComment(models.Model):
+    """
+    Reddit comment from a post.
+
+    Stores comment content, metadata, and timestamps for ticker mention
+    analysis and temporal tracking of discussion development.
+    """
+    post = models.ForeignKey(
+        RedditPost,
+        on_delete=models.CASCADE,
+        related_name='comments',
+        help_text='The Reddit post this comment belongs to'
+    )
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.CASCADE,
+        related_name='comments',
+        help_text='The scraping run that collected this comment'
+    )
+    reddit_id = models.CharField(
+        max_length=20,
+        unique=True,
+        db_index=True,
+        help_text='Reddit comment ID'
+    )
+    parent_id = models.CharField(
+        max_length=20,
+        null=True,
+        blank=True,
+        help_text='Parent comment ID (null if top-level comment)'
+    )
+    body = models.TextField(
+        help_text='Comment text content'
+    )
+    author = models.CharField(
+        max_length=100,
+        help_text='Reddit username of comment author'
+    )
+    created_utc = models.DateTimeField(
+        db_index=True,
+        help_text='When the comment was created on Reddit'
+    )
+
+    class Meta:
+        ordering = ['created_utc']
+        indexes = [
+            models.Index(fields=['reddit_id']),
+            models.Index(fields=['post', 'created_utc']),
+            models.Index(fields=['created_utc']),
+        ]
+
+    def __str__(self):
+        return f"Comment {self.reddit_id} on {self.post.reddit_id} by {self.author}"
 
 
 class PostSnapshot(models.Model):
@@ -142,6 +211,9 @@ class PostSnapshot(models.Model):
     comments_count = models.IntegerField(
         help_text='Number of comments at snapshot time'
     )
+    crosspost_count = models.IntegerField(
+        help_text='Number of times this post was crossposted'
+    )
     upvote_ratio = models.FloatField(
         help_text='Upvote ratio (0.0 to 1.0) at snapshot time'
     )
@@ -154,6 +226,14 @@ class PostSnapshot(models.Model):
     comments_delta = models.IntegerField(
         default=0,
         help_text='Change in comments since previous snapshot'
+    )
+    crosspost_delta = models.IntegerField(
+        default=0,
+        help_text='Change in crossposts since previous snapshot'
+    )
+    upvote_ratio_delta = models.FloatField(
+        default=0.0,
+        help_text='Change in upvote ratio since previous snapshot'
     )
 
     # Data quality flag

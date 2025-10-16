@@ -9,6 +9,15 @@ Use this to start fresh with clean historical data.
 """
 import logging
 from django.core.management.base import BaseCommand
+from reddit.models import (
+    RedditPost,
+    PostSnapshot,
+    PostTickerMentionSnapshot,
+    ScrapeRun,
+    PostQueue,
+    DailyTickerAggregate,
+)
+from stocks.models import Stock
 
 logger = logging.getLogger('reddit')
 
@@ -34,11 +43,6 @@ class Command(BaseCommand):
             *args: Variable length argument list
             **options: Arbitrary keyword arguments
         """
-        from reddit.models import (
-            RedditPost, PostSnapshot, PostTickerMentionSnapshot,
-            ScrapeRun, DailyTickerAggregate
-        )
-
         if not options['confirm']:
             self.stdout.write(
                 self.style.ERROR(
@@ -46,7 +50,7 @@ class Command(BaseCommand):
                 )
             )
             self.stdout.write(
-                'This will delete ALL Reddit posts, snapshots, and scrape runs.'
+                'This will delete ALL Reddit posts, snapshots, queue, scrape runs AND stocks.'
             )
             return
 
@@ -57,12 +61,16 @@ class Command(BaseCommand):
         post_snapshots_count = PostSnapshot.objects.count()
         ticker_snapshots_count = PostTickerMentionSnapshot.objects.count()
         scrape_runs_count = ScrapeRun.objects.count()
+        queue_count = PostQueue.objects.count()
+        stocks_count = Stock.objects.count()
 
         logger.info(f'Found:')
         logger.info(f'  - {posts_count} posts')
         logger.info(f'  - {post_snapshots_count} post snapshots')
         logger.info(f'  - {ticker_snapshots_count} ticker mention snapshots')
         logger.info(f'  - {scrape_runs_count} scrape runs')
+        logger.info(f'  - {queue_count} queue items')
+        logger.info(f'  - {stocks_count} stocks')
 
         # Delete all data (cascades handle related objects)
         logger.info('Deleting all Reddit posts and related data...')
@@ -70,6 +78,12 @@ class Command(BaseCommand):
 
         logger.info('Deleting all scrape runs...')
         ScrapeRun.objects.all().delete()
+
+        logger.info('Deleting post queue...')
+        PostQueue.objects.all().delete()
+
+        logger.info('Deleting all stocks...')
+        Stock.objects.all().delete()
 
         logger.info('Data deletion completed')
 

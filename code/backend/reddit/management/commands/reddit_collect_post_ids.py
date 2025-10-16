@@ -7,12 +7,12 @@ Management command to quickly collect Reddit post IDs from multiple sources.
 Phase 1 of two-phase import: Collects post IDs without fetching comments.
 Can collect from: hot, rising, gilded, top (all/year/month/week), controversial (all/year/month/week)
 """
-import praw
 import logging
 from datetime import datetime
 from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
-from django.conf import settings
+from reddit.models import PostQueue
+from reddit.utils import initialize_subreddit_wallstreetbets
 
 logger = logging.getLogger('reddit')
 
@@ -30,18 +30,9 @@ class Command(BaseCommand):
         Automatically collects from all sources (hot, top, controversial, etc.)
         without requiring command line arguments.
         """
-        from reddit.models import PostQueue
 
         # Fixed settings - no parameters needed
         post_limit = 1000
-
-        # Initialize Reddit API
-        reddit = self.initialize_reddit()
-        if not reddit:
-            logger.error('Failed to connect to Reddit')
-            return
-
-        subreddit = reddit.subreddit('wallstreetbets')
 
         logger.info('Starting comprehensive post ID collection from all sources...')
         logger.info('=' * 80)
@@ -69,7 +60,7 @@ class Command(BaseCommand):
             logger.info('-' * 80)
 
             collected, duplicates, skipped = self.collect_from_source(
-                subreddit, mode, time_filter, post_limit
+                mode, time_filter, post_limit
             )
 
             total_collected += collected
@@ -91,12 +82,11 @@ class Command(BaseCommand):
         logger.info('Next: Run reddit_scrape_historical to process')
 
 
-    def collect_from_source(self, subreddit, mode, time_filter, limit):
+    def collect_from_source(self, mode, time_filter, limit):
         """
         Collect post IDs from a specific Reddit source.
 
         Args:
-            subreddit: Reddit subreddit instance
             mode: Collection mode (hot, top, controversial, etc.)
             time_filter: Time filter for top/controversial (year, month, etc.)
             limit: Maximum posts to collect
@@ -104,11 +94,13 @@ class Command(BaseCommand):
         Returns:
             Tuple of (collected_count, duplicate_count, skipped_count)
         """
-        from reddit.models import PostQueue
-
         collected = 0
         duplicates = 0
         skipped = 0
+
+        subreddit = initialize_subreddit_wallstreetbets()
+        if not subreddit:
+            raise Exception('Failed to initialize r/wallstreetbets subreddit')
 
         try:
             # Get posts based on mode
@@ -152,23 +144,3 @@ class Command(BaseCommand):
             logger.error(f'Error collecting from {mode} ({time_filter}): {e}')
 
         return collected, duplicates, skipped
-
-
-    def initialize_reddit(self):
-        """
-        Initialize Reddit API connection.
-
-        Returns:
-            praw.Reddit: Reddit API instance or None if connection failed
-        """
-        try:
-            reddit = praw.Reddit(
-                client_id=settings.REDDIT_CLIENT_ID,
-                client_secret=settings.REDDIT_CLIENT_SECRET,
-                user_agent=settings.REDDIT_USER_AGENT,
-            )
-            logger.info('Connected to Reddit API')
-            return reddit
-        except Exception as e:
-            logger.error(f'Failed to connect to Reddit: {e}')
-            return None
