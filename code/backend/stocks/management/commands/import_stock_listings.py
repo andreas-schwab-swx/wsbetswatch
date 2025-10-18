@@ -32,11 +32,14 @@ class Command(BaseCommand):
         'SEE', 'SO', 'TOP', 'TV', 'UP', 'WAY', 'WELL', 'WTF', 'WWW', 'YOU'
     }
 
-    # Primary stocks (commodities, crypto, etc.)
+    # Primary stocks (commodities, crypto, ETFs)
     ADDITIONAL_TICKERS = [
+        # Commodities
         {'symbol': 'GOLD', 'name': 'Gold Commodity', 'exchange': 'OTHER'},
         {'symbol': 'SILVER', 'name': 'Silver Commodity', 'exchange': 'OTHER'},
         {'symbol': 'OIL', 'name': 'Oil Commodity', 'exchange': 'OTHER'},
+
+        # Cryptocurrencies
         {'symbol': 'BITCOIN', 'name': 'Bitcoin Cryptocurrency', 'exchange': 'OTHER'},
         {'symbol': 'ETHEREUM', 'name': 'Ethereum Cryptocurrency', 'exchange': 'OTHER'},
         {'symbol': 'XRP', 'name': 'Ripple Cryptocurrency', 'exchange': 'OTHER'},
@@ -47,17 +50,52 @@ class Command(BaseCommand):
         {'symbol': 'BNB', 'name': 'Binance Coin Cryptocurrency', 'exchange': 'OTHER'},
         {'symbol': 'USDT', 'name': 'Tether Stablecoin', 'exchange': 'OTHER'},
         {'symbol': 'USDC', 'name': 'USD Coin Stablecoin', 'exchange': 'OTHER'},
+
+        # Index ETFs (primary)
+        {'symbol': 'SPY', 'name': 'SPDR S&P 500 ETF Trust', 'exchange': 'OTHER'},
+        {'symbol': 'QQQ', 'name': 'Invesco QQQ Trust', 'exchange': 'OTHER'},
+        {'symbol': 'DIA', 'name': 'SPDR Dow Jones Industrial Average ETF', 'exchange': 'OTHER'},
+        {'symbol': 'IWM', 'name': 'iShares Russell 2000 ETF', 'exchange': 'OTHER'},
+
+        # Sector ETFs
+        {'symbol': 'XLF', 'name': 'Financial Select Sector SPDR Fund', 'exchange': 'OTHER'},
+        {'symbol': 'XLE', 'name': 'Energy Select Sector SPDR Fund', 'exchange': 'OTHER'},
+        {'symbol': 'XLK', 'name': 'Technology Select Sector SPDR Fund', 'exchange': 'OTHER'},
+        {'symbol': 'SMH', 'name': 'VanEck Semiconductor ETF', 'exchange': 'OTHER'},
+        {'symbol': 'ARKK', 'name': 'ARK Innovation ETF', 'exchange': 'OTHER'},
+
+        # Treasury/Bonds
+        {'symbol': 'TLT', 'name': 'iShares 20+ Year Treasury Bond ETF', 'exchange': 'OTHER'},
+        {'symbol': 'SHY', 'name': 'iShares 1-3 Year Treasury Bond ETF', 'exchange': 'OTHER'},
+
+        # Volatility
+        {'symbol': 'UVXY', 'name': 'ProShares Ultra VIX Short-Term Futures ETF', 'exchange': 'OTHER'}
     ]
 
     # Aliases pointing to primary stocks
     ALIASES = [
+        # Commodity aliases
         {'symbol': 'GLD', 'name': 'SPDR Gold Trust ETF', 'alias_for': 'GOLD'},
         {'symbol': 'SLV', 'name': 'iShares Silver Trust ETF', 'alias_for': 'SILVER'},
         {'symbol': 'USO', 'name': 'United States Oil Fund ETF', 'alias_for': 'OIL'},
         {'symbol': 'WTI', 'name': 'West Texas Intermediate', 'alias_for': 'OIL'},
         {'symbol': 'BRENT', 'name': 'Brent Crude Oil', 'alias_for': 'OIL'},
+
+        # Crypto aliases
         {'symbol': 'BTC', 'name': 'Bitcoin Alias', 'alias_for': 'BITCOIN'},
         {'symbol': 'ETH', 'name': 'Ethereum Alias', 'alias_for': 'ETHEREUM'},
+
+        # Index ETF aliases
+        {'symbol': 'VOO', 'name': 'Vanguard S&P 500 ETF', 'alias_for': 'SPY'},
+
+        # Leveraged ETF aliases (3x leverage on underlying)
+        {'symbol': 'TQQQ', 'name': 'ProShares UltraPro QQQ (3x)', 'alias_for': 'QQQ'},
+        {'symbol': 'SQQQ', 'name': 'ProShares UltraPro Short QQQ (3x inverse)', 'alias_for': 'QQQ'},
+        {'symbol': 'SPXL', 'name': 'Direxion Daily S&P 500 Bull 3x', 'alias_for': 'SPY'},
+        {'symbol': 'SPXS', 'name': 'Direxion Daily S&P 500 Bear 3x (inverse)', 'alias_for': 'SPY'},
+        {'symbol': 'SOXL', 'name': 'Direxion Daily Semiconductor Bull 3x', 'alias_for': 'SMH'},
+        {'symbol': 'SOXS', 'name': 'Direxion Daily Semiconductor Bear 3x (inverse)', 'alias_for': 'SMH'},
+        {'symbol': 'SOXX', 'name': 'iShares Semiconductor ETF', 'alias_for': 'SMH'},
     ]
 
 

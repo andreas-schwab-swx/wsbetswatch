@@ -13,11 +13,11 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from django.conf import settings
 from django.utils import timezone
-from reddit.models import ScrapeRun, RedditPost
+from reddit.models import ScrapeRun, RedditPost, PostSnapshot
 from reddit.config import RedditScraperConfig
 from reddit.utils.ticker import get_post_ticker_mentions
 from reddit.utils.save_models import save_post, save_comments, save_post_snapshot, save_ticker_mention_snapshot
-from reddit.utils.scraping_virtual import create_virtual_post_snapshots, create_virtual_ticker_mention_snapshot, calculate_comment_distribution
+from reddit.utils.scraping_virtual import create_virtual_post_snapshots, create_virtual_ticker_mention_snapshot, calculate_comment_distribution, create_virtual_post_snapshots_incremental, create_virtual_ticker_mention_snapshot_incremental
 
 logger = logging.getLogger('reddit')
 
@@ -106,7 +106,7 @@ def initialize_subreddit_wallstreetbets():
         return None
 
 
-def process_post(praw_post, now, scrape_run):
+def process_new_post(praw_post, now, scrape_run):
     """
     Process a Reddit post: filter, analyze, and save to database.
 
@@ -192,6 +192,142 @@ def process_post(praw_post, now, scrape_run):
         save_post_snapshot(scrape_run, reddit_post, praw_post, now)
         save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, now)
 
+    return True
+
+
+def process_existing_post(reddit_post, praw_post, now, scrape_run):
+    """
+    Process an existing Reddit post: check if snapshot for today exists and create if needed.
+
+    Three scenarios:
+    1. Had snapshot yesterday AND today: Create new snapshot (continuous tracking)
+    2. Had NO snapshot yesterday BUT meets criteria today: Create new snapshot (resumed tracking)
+    3. Does NOT meet criteria today: Skip (no snapshot created)
+
+    Args:
+        reddit_post: RedditPost instance from database
+        praw_post: PRAW Reddit post object with current data
+        now: Current datetime (timezone-aware)
+        scrape_run: ScrapeRun instance for this scraping session
+
+    Returns:
+        bool: True if snapshot was created, False if skipped
+    """
+    # Calculate scrape day (9:00 AM boundary)
+    # TESTING: Add 1 day to simulate tomorrow's scrape
+    scrape_day = now.date()
+
+    # Check if snapshot for today already exists
+    existing_snapshot = PostSnapshot.objects.filter(
+        post=reddit_post,
+        snapshot_date=scrape_day
+    ).first()
+
+    if existing_snapshot:
+        # Snapshot already exists for today - skip
+        return False
+
+    # Get last snapshot to calculate time delta
+    last_snapshot = PostSnapshot.objects.filter(
+        post=reddit_post
+    ).order_by('-snapshot_date').first()
+
+    if not last_snapshot:
+        # ERROR: Existing post should have at least one snapshot
+        logger.error(f'Post {reddit_post.reddit_id} has no snapshots - skipping')
+        return False
+
+    # Calculate time delta since last snapshot
+    snapshot_delta_days = (scrape_day - last_snapshot.snapshot_date).days
+
+    # Calculate hours since last snapshot
+    snapshot_delta_hours = snapshot_delta_days * 24
+
+    # Calculate delta values (difference since last snapshot)
+    # TESTING: Use random factor to simulate varying activity
+    #import random
+    #random_factor = random.uniform(0.7, 1.0)
+    delta_score = int(praw_post.score - last_snapshot.score)
+    #delta_score = int(praw_post.score - (last_snapshot.score * random_factor))
+    delta_comments = int(praw_post.num_comments - last_snapshot.comments_count)
+    #delta_comments = int(praw_post.num_comments - (last_snapshot.comments_count * random_factor))
+
+    # Skip posts with less than MIN_SCORE per hour since last snapshot
+    if delta_score < snapshot_delta_hours * RedditScraperConfig.MIN_SCORE:
+        return False
+
+    # Skip posts with less than MIN_COMMENTS per hour since last snapshot
+    if delta_comments < snapshot_delta_hours * RedditScraperConfig.MIN_COMMENTS:
+        return False
+
+    # Get post text and comments for ticker analysis
+    post_text = f"{praw_post.title} {praw_post.selftext}"
+    comments_text, comments_data = get_comments_data(praw_post)
+
+    # Analyze ticker mentions
+    ticker_count, ticker_mentions, ticker_post_mentions, ticker_comments_mentions = get_post_ticker_mentions(
+        post_text, comments_text
+    )
+
+    # Prepare post info for logging
+    title_clean = remove_emojis(praw_post.title)
+    title_short = title_clean[:47] + '...' if len(title_clean) > 50 else title_clean
+
+    # Update post to database
+    reddit_post = save_post(praw_post, scrape_run)
+
+    # Save new comments to database (only new ones, duplicates are skipped by reddit_id)
+    save_comments(comments_data, reddit_post, scrape_run)
+
+    # Create snapshots based on snapshot_delta_days
+    distribution = None
+    ignored_comments = 0
+    post_snapshots_count = 0
+    ticker_mention_snapshot_count = 0
+
+    if snapshot_delta_days > 1:
+        # Multiple days - create synthetic snapshots for missing days
+        post_snapshots_count, distribution, ignored_comments = create_virtual_post_snapshots_incremental(
+            praw_post,
+            reddit_post,
+            last_snapshot.snapshot_date,
+            scrape_day,
+            comments_data,
+            scrape_run
+        )
+
+        # Create ticker mention snapshots
+        ticker_mention_snapshot_count = create_virtual_ticker_mention_snapshot_incremental(
+            reddit_post,
+            ticker_post_mentions,
+            ticker_comments_mentions,
+            last_snapshot.snapshot_date,
+            scrape_day,
+            comments_data,
+            scrape_run
+        )
+    else:
+        # Single day - create one real snapshot
+        save_post_snapshot(scrape_run, reddit_post, praw_post, now)
+        save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, now)
+        post_snapshots_count = 1
+        ticker_mention_snapshot_count = 1
+
+    # Log post processing
+    log_msg = (
+        f'{title_short:<50} '
+        f'{snapshot_delta_days:>10} '
+        f'{post_snapshots_count:>3}/{ticker_mention_snapshot_count:<3} '
+        f'{praw_post.score:>10}/{delta_score:<10} '
+        f'{praw_post.num_comments:>10}/{delta_comments:<10}'
+    )
+
+    if distribution is not None:
+        distribution_str = ', '.join([f'{d:.1%}' for d in distribution])
+        log_msg += f' | Dist: [{distribution_str}] Ignored: {ignored_comments}'
+
+    logger.info(log_msg)
+    logger.info(f'Created snapshot for existing post {reddit_post.reddit_id} on {scrape_day}')
     return True
 
 
