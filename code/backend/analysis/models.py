@@ -12,7 +12,7 @@ class TickerStats(models.Model):
     Aggregated ticker statistics per scrape run.
 
     Provides quick access to mention counts and post metrics
-    without querying individual PostTickerMention records.
+    without querying individual TickerMention records.
     """
     scrape_run = models.ForeignKey(
         'reddit.ScrapeRun',

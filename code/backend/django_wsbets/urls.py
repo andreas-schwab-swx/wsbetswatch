@@ -15,8 +15,31 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path
+from django.urls import path, include
+from django.http import HttpResponse
+from reddit.admin import database_stats_view
+
+
+def home_view(request):
+    """
+    Simple home view.
+
+    Args:
+        request: HTTP request object
+
+    Returns:
+        HTTP response with simple text
+    """
+    return HttpResponse("WSBetsWatCH")
+
+
+# Add custom admin URLs
+admin_patterns = [
+    path('database-stats/', database_stats_view, name='database_stats'),
+]
 
 urlpatterns = [
+    path('', home_view, name='home'),
+    path('admin/', include(admin_patterns)),
     path('admin/', admin.site.urls),
 ]

@@ -5,16 +5,18 @@
 Django admin configuration for Reddit models.
 """
 from django.contrib import admin
-from .models import ScrapeRun, RedditPost, PostSnapshot, PostTickerMentionSnapshot, DailyTickerAggregate
+from django.shortcuts import render
+from django.apps import apps
+from .models import ScrapeRun, RedditPost, PostSnapshot, TickerMentionSnapshot, DailyTickerAggregate
 
 
 @admin.register(ScrapeRun)
 class ScrapeRunAdmin(admin.ModelAdmin):
-    list_display = ['run_id', 'started_at', 'completed_at', 'status', 'posts_scraped', 'comments_count', 'comments_scraped', 'time_window_days', 'min_score']
-    list_filter = ['status', 'started_at']
+    list_display = ['run_id', 'started_utc', 'completed_utc', 'status', 'posts_scraped', 'comments_count', 'comments_scraped', 'time_window_days', 'min_score']
+    list_filter = ['status', 'started_utc']
     search_fields = ['run_id']
-    readonly_fields = ['started_at', 'completed_at']
-    ordering = ['-started_at']
+    readonly_fields = ['started_utc', 'completed_utc']
+    ordering = ['-started_utc']
 
 
 @admin.register(RedditPost)
@@ -34,8 +36,8 @@ class PostSnapshotAdmin(admin.ModelAdmin):
     readonly_fields = ['score_delta', 'comments_delta']
 
 
-@admin.register(PostTickerMentionSnapshot)
-class PostTickerMentionSnapshotAdmin(admin.ModelAdmin):
+@admin.register(TickerMentionSnapshot)
+class TickerMentionSnapshotAdmin(admin.ModelAdmin):
     list_display = ['stock', 'post', 'snapshot_date', 'post_mention_count', 'post_mention_delta', 'comment_mention_count', 'comment_mention_delta', 'total_mentions', 'scrape_run']
     list_filter = ['snapshot_date', 'stock', 'scrape_run']
     search_fields = ['stock__symbol', 'post__reddit_id', 'post__title']
@@ -62,3 +64,44 @@ class DailyTickerAggregateAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # This is a materialized view, cannot delete records manually
         return False
+
+
+def database_stats_view(request):
+    """
+    Display database statistics with model counts.
+
+    Args:
+        request: HTTP request object
+
+    Returns:
+        Rendered template with database statistics
+    """
+    # Check if user is staff
+    if not request.user.is_staff:
+        from django.contrib.admin.views.decorators import staff_member_required
+        return staff_member_required(lambda r: None)(request)
+
+    stats = []
+
+    # Get all registered models
+    for model in apps.get_models():
+        stats.append({
+            'app_label': model._meta.app_label,
+            'model_name': model._meta.model_name,
+            'verbose_name': model._meta.verbose_name_plural.title(),
+            'count': model.objects.count(),
+        })
+
+    # Sort by app_label, then by verbose_name
+    stats.sort(key=lambda x: (x['app_label'], x['verbose_name']))
+
+    context = {
+        'stats': stats,
+        'title': 'Database Statistics',
+        'site_title': admin.site.site_title,
+        'site_header': admin.site.site_header,
+    }
+
+    return render(request, 'admin/database_stats.html', context)
+
+

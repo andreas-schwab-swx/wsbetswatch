@@ -10,6 +10,7 @@ import logging
 import requests
 from django.core.management.base import BaseCommand
 from django.conf import settings
+from django.db.models.functions import Length
 from stocks.models import Stock
 
 logger = logging.getLogger('stocks')
@@ -21,6 +22,43 @@ class Command(BaseCommand):
     # Data sources
     NASDAQ_URL = 'https://datahub.io/core/nasdaq-listings/_r/-/data/nasdaq-listed-symbols.csv'
     NYSE_URL = 'https://datahub.io/core/nyse-other-listings/_r/-/data/nyse-listed.csv'
+
+    # Ticker filtering configuration
+    MIN_TICKER_LENGTH = 2
+
+    BLACKLIST = {
+        'AGO', 'ALL', 'AM', 'AN', 'ARE', 'AS', 'BE', 'BRO', 'BULL', 'BY', 'DAY', 'DD', 'EOD', 'FOR', 'GO', 'HAS', 'HE', 'HIT', 'HOPE',
+        'IT', 'MAN', 'MOVE', 'NEXT', 'NO', 'NOW', 'ON', 'OP', 'OPEN', 'OR', 'OUT', 'PLAY', 'PM', 'POST', 'PUMP', 'REAL', 'RUN',
+        'SEE', 'SO', 'TOP', 'TV', 'UP', 'WAY', 'WELL', 'WTF', 'WWW', 'YOU'
+    }
+
+    # Primary stocks (commodities, crypto, etc.)
+    ADDITIONAL_TICKERS = [
+        {'symbol': 'GOLD', 'name': 'Gold Commodity', 'exchange': 'OTHER'},
+        {'symbol': 'SILVER', 'name': 'Silver Commodity', 'exchange': 'OTHER'},
+        {'symbol': 'OIL', 'name': 'Oil Commodity', 'exchange': 'OTHER'},
+        {'symbol': 'BITCOIN', 'name': 'Bitcoin Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'ETHEREUM', 'name': 'Ethereum Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'XRP', 'name': 'Ripple Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'DOGE', 'name': 'Dogecoin Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'SOL', 'name': 'Solana Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'ADA', 'name': 'Cardano Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'AVAX', 'name': 'Avalanche Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'BNB', 'name': 'Binance Coin Cryptocurrency', 'exchange': 'OTHER'},
+        {'symbol': 'USDT', 'name': 'Tether Stablecoin', 'exchange': 'OTHER'},
+        {'symbol': 'USDC', 'name': 'USD Coin Stablecoin', 'exchange': 'OTHER'},
+    ]
+
+    # Aliases pointing to primary stocks
+    ALIASES = [
+        {'symbol': 'GLD', 'name': 'SPDR Gold Trust ETF', 'alias_for': 'GOLD'},
+        {'symbol': 'SLV', 'name': 'iShares Silver Trust ETF', 'alias_for': 'SILVER'},
+        {'symbol': 'USO', 'name': 'United States Oil Fund ETF', 'alias_for': 'OIL'},
+        {'symbol': 'WTI', 'name': 'West Texas Intermediate', 'alias_for': 'OIL'},
+        {'symbol': 'BRENT', 'name': 'Brent Crude Oil', 'alias_for': 'OIL'},
+        {'symbol': 'BTC', 'name': 'Bitcoin Alias', 'alias_for': 'BITCOIN'},
+        {'symbol': 'ETH', 'name': 'Ethereum Alias', 'alias_for': 'ETHEREUM'},
+    ]
 
 
     def handle(self, *args, **options):
@@ -34,8 +72,84 @@ class Command(BaseCommand):
             *args: Variable length argument list
             **options: Arbitrary keyword arguments
         """
-        logger.info('Starting stock listings download...')
+        self.import_stock_listings()
 
+        # Delete stocks with symbols shorter than MIN_TICKER_LENGTH
+        deleted_count = Stock.objects.annotate(symbol_length=Length('symbol')).filter(
+            symbol_length__lt=self.MIN_TICKER_LENGTH
+        ).delete()[0]
+        logger.info(f'Deleted {deleted_count} stocks with symbols < {self.MIN_TICKER_LENGTH} characters')
+
+        # Delete stocks in BLACKLIST
+        blacklist_deleted = Stock.objects.filter(symbol__in=self.BLACKLIST).delete()[0]
+        logger.info(f'Deleted {blacklist_deleted} blacklisted stocks')
+
+        # Import additional tickers and aliases
+        self.import_additional_tickers_and_aliases()
+
+
+    def import_additional_tickers_and_aliases(self):
+        """
+        Import additional tickers (commodities, crypto) and their aliases.
+
+        Creates Stock entries for ADDITIONAL_TICKERS with filter_type='W'
+        and ALIASES pointing to primary stocks.
+        """
+        logger.info('Importing additional tickers and aliases...')
+
+        created_count = 0
+        updated_count = 0
+
+        # Create additional tickers (commodities, crypto)
+        for ticker_data in self.ADDITIONAL_TICKERS:
+            stock, created = Stock.objects.update_or_create(
+                symbol=ticker_data['symbol'],
+                defaults={
+                    'name': ticker_data['name'],
+                    'exchange': ticker_data['exchange'],
+                    'filter_type': 'W',  # Whitelist
+                }
+            )
+            if created:
+                created_count += 1
+                logger.info(f'Created additional ticker: {stock.symbol}')
+            else:
+                updated_count += 1
+
+        # Create aliases
+        for alias_data in self.ALIASES:
+            # Get the primary stock
+            primary_stock = Stock.objects.filter(symbol=alias_data['alias_for']).first()
+            if not primary_stock:
+                logger.warning(f'Primary stock {alias_data["alias_for"]} not found for alias {alias_data["symbol"]}, skipping')
+                continue
+
+            alias_stock, created = Stock.objects.update_or_create(
+                symbol=alias_data['symbol'],
+                defaults={
+                    'name': alias_data['name'],
+                    'exchange': 'OTHER',
+                    'alias_for': primary_stock,
+                    'filter_type': 'W',  # Whitelist
+                }
+            )
+            if created:
+                created_count += 1
+                logger.info(f'Created alias: {alias_stock.symbol} -> {primary_stock.symbol}')
+            else:
+                updated_count += 1
+
+        logger.info(f'Additional tickers and aliases: {created_count} created, {updated_count} updated')
+
+
+    def import_stock_listings(self):
+        """
+        Download and import NASDAQ and NYSE stock listings.
+
+        Downloads CSV files from remote sources and imports them into the database.
+        """
+        logger.info('Starting stock listings download...')
+        
         # Ensure data directory exists
         os.makedirs(settings.DATA_DIR, exist_ok=True)
 

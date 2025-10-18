@@ -111,27 +111,32 @@ See class constants below for thresholds and filters.
 All filters are documented inline with rationale.
 """
 import logging
+import re
 import time
 from datetime import datetime, timedelta, date
 from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from reddit.models import RedditPost, PostSnapshot, PostTickerMentionSnapshot
+from reddit.models import RedditPost, PostSnapshot, TickerMentionSnapshot
 from stocks.models import Stock
 from reddit.config import RedditScraperConfig
-from reddit.utils import (
-    find_ticker_mentions,
-    get_ticker_list,
-    initialize_reddit,
-    initialize_subreddit_wallstreetbets,
+from reddit.utils.scraping import (
     create_scrape_run,
     complete_scrape_run,
-    refresh_ticker_aggregates,
-    analyze_ticker_mentions,
-    process_post,
+    initialize_subreddit_wallstreetbets,
+    process_post
 )
 
 logger = logging.getLogger('reddit')
+
+# Configure simple logging format for this command
+# Remove existing handlers to avoid duplicate output
+logger.handlers.clear()
+handler = logging.StreamHandler()
+handler.setFormatter(logging.Formatter('%(message)s'))
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 
 class Command(BaseCommand):
@@ -140,9 +145,9 @@ class Command(BaseCommand):
     # Import configuration from central config
     MIN_SCORE = RedditScraperConfig.MIN_SCORE
     TIME_WINDOW_DAYS = RedditScraperConfig.TIME_WINDOW_DAYS
-    MENTION_THRESHOLD = RedditScraperConfig.MENTION_THRESHOLD
+    TICKER_THRESHOLD = RedditScraperConfig.TICKER_THRESHOLD
     TRACKING_WINDOW_DAYS = RedditScraperConfig.TRACKING_WINDOW_DAYS
-    MIN_DAILY_COMMENTS = RedditScraperConfig.MIN_DAILY_COMMENTS
+    MIN_COMMENTS = RedditScraperConfig.MIN_COMMENTS
     RATE_LIMIT_PAUSE = RedditScraperConfig.RATE_LIMIT_PAUSE
     BATCH_SIZE = RedditScraperConfig.BATCH_SIZE
 
@@ -166,24 +171,14 @@ class Command(BaseCommand):
         logger.info(f'Created scrape run: {scrape_run.run_id}')
 
         try:
-            # Calculate time threshold
-            time_threshold = datetime.now(dt_timezone.utc) - timedelta(days=self.TIME_WINDOW_DAYS)
-
             # Scrape posts and collect metrics
-            ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count = self.scrape_posts(
-                time_threshold, scrape_run
-            )
-
-            # Track older posts (4-7 days) that are still active
-            logger.info('Checking for active older posts (4-7 days)...')
-            active_old_posts = self.track_active_older_posts(scrape_run)
-            logger.info(f'Tracked {active_old_posts} active older posts')
-
+            posts_count, comments_count = self.scrape_new_posts(scrape_run)
+            
             # Print results
-            self.print_results(posts_count, ticker_counts, ticker_scores, ticker_ratios, pcomments_count)
+            #self.print_results(posts_count, ticker_counts, ticker_scores, ticker_ratios, pcomments_count)
 
             # Complete scrape run using utility function
-            complete_scrape_run(scrape_run, posts_count, tcomments_count, 'completed')
+            complete_scrape_run(scrape_run, posts_count, comments_count, 'completed')
             logger.info(f'Scrape run {scrape_run.run_id} completed')
         except Exception as e:
             logger.error(f'Scrape in reddit_scrape failed: {e}')
@@ -191,12 +186,12 @@ class Command(BaseCommand):
             return
 
         # Refresh materialized view using utility function
-        logger.info('Refreshing daily ticker aggregate view...')
-        refresh_ticker_aggregates()
-        logger.info('Daily ticker aggregate view refreshed')
+        #logger.info('Refreshing daily ticker aggregate view...')
+        #refresh_ticker_aggregates()
+        #logger.info('Daily ticker aggregate view refreshed')
 
 
-    def scrape_posts(self, time_threshold, scrape_run):
+    def scrape_new_posts(self, scrape_run):
         """
         Scrape posts from subreddit and classify them for processing.
 
@@ -215,107 +210,126 @@ class Command(BaseCommand):
             Tuple of (ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count)
         """
 
-        # Initialize metrics
-        ticker_counts = {ticker: 0 for ticker in get_ticker_list()}
-        ticker_scores = {ticker: 0 for ticker in get_ticker_list()}
-        ticker_ratios = {ticker: [] for ticker in get_ticker_list()}
-        pcomments_count = {ticker: 0 for ticker in get_ticker_list()}
+        # Initialize counters and metrics
+        now = datetime.now(dt_timezone.utc)  # Current time (timezone-aware)
+        time_threshold = now - timedelta(days=self.TIME_WINDOW_DAYS) # Calculate time threshold
+        posts_count = 0  # Total posts that passed all filters
+        posts_ignored_count = 0  # Total posts filtered out
+        comments_count = 0  # Total comments from processed posts
 
-        posts_count = 0
-        processed_count = 0
-        tcomments_count = 0
-
-        existing_count = 0
-        new_count = 0
-        late_discovery_count = 0
-        ignored_count = 0
-
-        now = datetime.now(dt_timezone.utc)
         logger.info(f'Fetching posts from Reddit (min score: {self.MIN_SCORE})...')
 
+        # Initialize Reddit API and subreddit
         subreddit = initialize_subreddit_wallstreetbets()
         if not subreddit:
             raise Exception('Failed to initialize r/wallstreetbets subreddit')
-        
+
+        # Fetch and process posts from subreddit
+        logger.info('=' * 135)
+        logger.info(
+            f'{"Title":<50} {"Stick":>6} {"Lock":>6} {"Dist":>11} {"Age":>5} '
+            f'{"Score":>8} {"Comm":>7} {"Cross":>7} {"Ratio":>7} {"Ticker":>8}'
+        )
+        logger.info('=' * 135)
+
         for post in subreddit.new(limit=1000):
-            processed_count += 1
-
-            # Show progress every 50 posts fetched
-            if processed_count % 50 == 0:
-                logger.info(f'Fetched {processed_count} posts, processing {posts_count} relevant posts...')
-
             post_time = datetime.fromtimestamp(post.created_utc, tz=dt_timezone.utc)
 
-            # Stop when we reach posts older than time window (posts are sorted chronologically)
+            # Stop when we reach posts older than time window
             if post_time < time_threshold:
-                logger.info(f'Reached time threshold at post {processed_count}, stopping fetch')
+                logger.info(f'Reached time threshold after processed post nr {posts_count}')
                 break
 
-            # Skip posts with low score
-            if post.score < self.MIN_SCORE:
-                continue
-
-            posts_count += 1
-            tcomments_count += post.num_comments
-
-            # Calculate post age in hours
-            post_age_hours = (now - post_time).total_seconds() / 3600
-
-            # Check if post exists in database
-            existing_post = RedditPost.objects.filter(reddit_id=post.id).first()
-
-            # CLASSIFY AND ROUTE to appropriate handler
-            if existing_post:
-                # A) EXISTING POST - Update with new snapshot
-                self.create_post_snapshot(existing_post, post, scrape_run)
-                analyze_ticker_mentions(
-                    existing_post, post, scrape_run,
-                    find_ticker_mentions, self.create_ticker_mention_snapshot,
-                    self.MENTION_THRESHOLD
-                )
-                existing_count += 1
-
-            elif post_age_hours <= self.NEW_POST_THRESHOLD_HOURS:
-                # B) NEW POST - Create with first snapshot (Delta=0)
-                process_post(
-                    post, scrape_run,
-                    synthetic=False,
-                    find_ticker_mentions_func=find_ticker_mentions,
-                    create_post_snapshot_func=self.create_post_snapshot,
-                    create_ticker_snapshot_func=self.create_ticker_mention_snapshot,
-                    mention_threshold=self.MENTION_THRESHOLD
-                )
-                new_count += 1
-
-            elif post.score >= self.HIGH_SCORE_THRESHOLD:
-                # C) LATE DISCOVERY - Create with synthetic history
-                logger.info(f'Late discovery: Post {post.id} (score={post.score}) - generating synthetic history')
-                snapshots_created = process_post(post, scrape_run, synthetic=True)
-                logger.info(f'Late discovery post {post.id} processed: {snapshots_created} snapshots created')
-                late_discovery_count += 1
-
+            # Process post (filter, analyze, save to database)
+            if process_post(post, now, scrape_run):
+                posts_count += 1
             else:
-                # D) IGNORE - Old, not in DB, low score (would have incorrect deltas)
-                ignored_count += 1
-                continue
+                posts_ignored_count += 1
 
-            # Collect metrics for reporting (only for processed posts)
-            text_to_search = f"{post.title} {post.selftext}"
-            for ticker in get_ticker_list():
-                mentions = find_ticker_mentions(text_to_search, ticker)
-                if len(mentions) > 0:
-                    ticker_counts[ticker] += len(mentions)
-                    ticker_scores[ticker] += post.score
-                    ticker_ratios[ticker].append(post.upvote_ratio)
-                    pcomments_count[ticker] += post.num_comments
+        logger.info('=' * 135)
+        logger.info(f'Total posts analyzed: {posts_count}')
 
-            # Rate limiting
-            if posts_count % self.BATCH_SIZE == 0:
-                logger.info(f'Processed {posts_count} posts, pausing for {self.RATE_LIMIT_PAUSE}s (rate limit)...')
-                time.sleep(self.RATE_LIMIT_PAUSE)
+        return posts_count, comments_count
 
-        logger.info(f'Scrape completed: {posts_count} posts processed from {processed_count} fetched')
-        logger.info(f'  Existing: {existing_count} | New: {new_count} | Late Discovery: {late_discovery_count} | Ignored: {ignored_count}')
+        # for post in subreddit.new(limit=1000):
+        #     processed_count += 1
+
+        #     # Show progress every 50 posts fetched
+        #     if processed_count % 50 == 0:
+        #         logger.info(f'Fetched {processed_count} posts, processing {posts_count} relevant posts...')
+
+        #     post_time = datetime.fromtimestamp(post.created_utc, tz=dt_timezone.utc)
+
+        #     # Stop when we reach posts older than time window (posts are sorted chronologically)
+        #     if post_time < time_threshold:
+        #         logger.info(f'Reached time threshold at post {processed_count}, stopping fetch')
+        #         break
+
+        #     # Skip posts with low score
+        #     if post.score < self.MIN_SCORE:
+        #         continue
+
+        #     posts_count += 1
+        #     tcomments_count += post.num_comments
+
+        #     # Calculate post age in hours
+        #     post_age_hours = (now - post_time).total_seconds() / 3600
+
+        #     # Check if post exists in database
+        #     existing_post = RedditPost.objects.filter(reddit_id=post.id).first()
+
+        #     # CLASSIFY AND ROUTE to appropriate handler
+        #     if existing_post:
+        #         # A) EXISTING POST - Update with new snapshot
+        #         self.create_post_snapshot(existing_post, post, scrape_run)
+        #         analyze_ticker_mentions(
+        #             existing_post, post, scrape_run,
+        #             find_ticker_mentions, self.create_ticker_mention_snapshot,
+        #             self.MENTION_THRESHOLD
+        #         )
+        #         existing_count += 1
+
+        #     elif post_age_hours <= self.NEW_POST_THRESHOLD_HOURS:
+        #         # B) NEW POST - Create with first snapshot (Delta=0)
+        #         process_post(
+        #             post, scrape_run,
+        #             synthetic=False,
+        #             find_ticker_mentions_func=find_ticker_mentions,
+        #             create_post_snapshot_func=self.create_post_snapshot,
+        #             create_ticker_snapshot_func=self.create_ticker_mention_snapshot,
+        #             mention_threshold=self.MENTION_THRESHOLD
+        #         )
+        #         new_count += 1
+
+        #     elif post.score >= self.HIGH_SCORE_THRESHOLD:
+        #         # C) LATE DISCOVERY - Create with synthetic history
+        #         logger.info(f'Late discovery: Post {post.id} (score={post.score}) - generating synthetic history')
+        #         snapshots_created = process_post(post, scrape_run, synthetic=True)
+        #         logger.info(f'Late discovery post {post.id} processed: {snapshots_created} snapshots created')
+        #         late_discovery_count += 1
+
+        #     else:
+        #         # D) IGNORE - Old, not in DB, low score (would have incorrect deltas)
+        #         ignored_count += 1
+        #         continue
+
+        #     # Collect metrics for reporting (only for processed posts)
+        #     text_to_search = f"{post.title} {post.selftext}"
+        #     for ticker in get_ticker_list():
+        #         mentions = find_ticker_mentions(text_to_search, ticker)
+        #         if len(mentions) > 0:
+        #             ticker_counts[ticker] += len(mentions)
+        #             ticker_scores[ticker] += post.score
+        #             ticker_ratios[ticker].append(post.upvote_ratio)
+        #             pcomments_count[ticker] += post.num_comments
+
+        #     # Rate limiting
+        #     if posts_count % self.BATCH_SIZE == 0:
+        #         logger.info(f'Processed {posts_count} posts, pausing for {self.RATE_LIMIT_PAUSE}s (rate limit)...')
+        #         time.sleep(self.RATE_LIMIT_PAUSE)
+
+        # logger.info(f'Scrape completed: {posts_count} posts processed from {processed_count} fetched')
+        # logger.info(f'  Existing: {existing_count} | New: {new_count} | Late Discovery: {late_discovery_count} | Ignored: {ignored_count}')
 
         return ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count
 
@@ -474,7 +488,7 @@ class Command(BaseCommand):
             return
 
         # Get previous snapshot to calculate deltas
-        previous_snapshot = PostTickerMentionSnapshot.objects.filter(
+        previous_snapshot = TickerMentionSnapshot.objects.filter(
             post=reddit_post,
             stock=stock
         ).order_by('-snapshot_date').first()
@@ -489,7 +503,7 @@ class Command(BaseCommand):
             comment_mention_delta = comment_mention_count
 
         # Create or update snapshot for today
-        PostTickerMentionSnapshot.objects.update_or_create(
+        TickerMentionSnapshot.objects.update_or_create(
             post=reddit_post,
             stock=stock,
             snapshot_date=snapshot_date,

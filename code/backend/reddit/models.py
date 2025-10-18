@@ -20,11 +20,11 @@ class ScrapeRun(models.Model):
         primary_key=True,
         help_text='Unique identifier: YYMMDD-HHMMSS (e.g., 250611-184500)'
     )
-    started_at = models.DateTimeField(
+    started_utc = models.DateTimeField(
         auto_now_add=True,
         help_text='When the scraping run started'
     )
-    completed_at = models.DateTimeField(
+    completed_utc = models.DateTimeField(
         null=True,
         blank=True,
         help_text='When the scraping run completed'
@@ -56,7 +56,7 @@ class ScrapeRun(models.Model):
     )
 
     class Meta:
-        ordering = ['-started_at']
+        ordering = ['-started_utc']
 
     def __str__(self):
         return f"ScrapeRun {self.run_id} ({self.status})"
@@ -108,6 +108,10 @@ class RedditPost(models.Model):
     )
     created_utc = models.DateTimeField(
         help_text='When the post was created on Reddit'
+    )
+    updated_utc = models.DateTimeField(
+        auto_now=True,
+        help_text="When the post has been updated by a scrape run"
     )
     url = models.URLField(
         max_length=500,
@@ -206,15 +210,19 @@ class PostSnapshot(models.Model):
 
     # Absolute metrics at snapshot time
     score = models.IntegerField(
+        default=0,
         help_text='Reddit score (upvotes - downvotes) at snapshot time'
     )
     comments_count = models.IntegerField(
+        default=0,
         help_text='Number of comments at snapshot time'
     )
     crosspost_count = models.IntegerField(
+        default=0,
         help_text='Number of times this post was crossposted'
     )
     upvote_ratio = models.FloatField(
+        default=0.0,
         help_text='Upvote ratio (0.0 to 1.0) at snapshot time'
     )
 
@@ -254,25 +262,19 @@ class PostSnapshot(models.Model):
         return f"{self.post.reddit_id} on {self.snapshot_date}: score={self.score} (Δ{self.score_delta})"
 
 
-class PostTickerMentionSnapshot(models.Model):
+class TickerMentionSnapshot(models.Model):
     """
     Daily snapshot of ticker mentions per post.
 
     Tracks which tickers were mentioned in which posts on a specific day,
     with counts and metrics for trend analysis. Replaces the static
-    PostTickerMention model to enable temporal tracking.
+    TickerMention model to enable temporal tracking.
     """
     post = models.ForeignKey(
         RedditPost,
         on_delete=models.CASCADE,
         related_name='ticker_mention_snapshots',
         help_text='The Reddit post'
-    )
-    stock = models.ForeignKey(
-        'stocks.Stock',
-        on_delete=models.CASCADE,
-        related_name='post_mention_snapshots',
-        help_text='The mentioned stock ticker'
     )
     snapshot_date = models.DateField(
         help_text='Date of this snapshot'
@@ -282,6 +284,12 @@ class PostTickerMentionSnapshot(models.Model):
         on_delete=models.CASCADE,
         related_name='ticker_mention_snapshots',
         help_text='The scraping run that captured this snapshot'
+    )
+    stock = models.ForeignKey(
+        'stocks.Stock',
+        on_delete=models.CASCADE,
+        related_name='post_mention_snapshots',
+        help_text='The mentioned stock ticker'
     )
 
     # Mention counts
@@ -433,7 +441,7 @@ class PostQueue(models.Model):
         db_index=True,
         help_text='Whether this post has been fully processed with details'
     )
-    collected_at = models.DateTimeField(
+    collected_utc = models.DateTimeField(
         auto_now_add=True,
         help_text='When this post ID was collected'
     )
@@ -448,3 +456,7 @@ class PostQueue(models.Model):
     def __str__(self):
         status = 'Processed' if self.processed else 'Pending'
         return f"{self.reddit_id} ({status}) - {self.title[:50]}"
+
+
+# TickerFilter model has been removed and replaced by Stock.filter_type field
+# Filtering logic is now handled in stocks.Stock model with alias_for support

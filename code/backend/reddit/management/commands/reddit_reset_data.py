@@ -12,7 +12,7 @@ from django.core.management.base import BaseCommand
 from reddit.models import (
     RedditPost,
     PostSnapshot,
-    PostTickerMentionSnapshot,
+    TickerMentionSnapshot,
     ScrapeRun,
     PostQueue,
     DailyTickerAggregate,
@@ -59,7 +59,7 @@ class Command(BaseCommand):
         # Count records before deletion
         posts_count = RedditPost.objects.count()
         post_snapshots_count = PostSnapshot.objects.count()
-        ticker_snapshots_count = PostTickerMentionSnapshot.objects.count()
+        ticker_snapshots_count = TickerMentionSnapshot.objects.count()
         scrape_runs_count = ScrapeRun.objects.count()
         queue_count = PostQueue.objects.count()
         stocks_count = Stock.objects.count()

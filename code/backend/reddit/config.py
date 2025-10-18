@@ -14,16 +14,17 @@ class RedditScraperConfig:
     to ensure consistent behavior across the application.
     """
 
-    # Post selection filters
-    MIN_SCORE = 10  # Minimum upvotes for post to be analyzed per day
-    TIME_WINDOW_DAYS = 3  # Fetch posts from last N days (always tracked, no activity check needed)
+    # Timerange for a day
+    DAY_START_HOUR = 9  # Daily aggregation starts at 9:00 UTC (market pre-opening)
 
-    # Ticker recognition filters
+    # New post selection filters
+    TIME_WINDOW_DAYS = 3  # Fetch posts from last N days (always tracked, no activity check needed)
+    MIN_SCORE = 1  # Minimum upvotes for post/hour to be analyzed
+    MIN_COMMENTS = 0.5  # Minimum new comments/day to continue tracking posts >TIME_WINDOW_DAYS old
     TICKER_THRESHOLD = 2  # Minimum mentions required to track ticker
 
     # Activity-based tracking (for posts older than TIME_WINDOW_DAYS)
     TRACKING_WINDOW_DAYS = 7  # Maximum days to track a post
-    MIN_DAILY_COMMENTS = 10  # Minimum new comments/day to continue tracking posts >TIME_WINDOW_DAYS old
 
     # Rate limiting
     RATE_LIMIT_PAUSE = 90  # Pause in seconds after batch (90s for 600 req/10min limit)
@@ -31,10 +32,3 @@ class RedditScraperConfig:
 
     # Historical scraping
     HISTORICAL_TIME_WINDOW_DAYS = 365  # Time window for historical data collection
-
-    # Ticker filtering configuration
-    MIN_TICKER_LENGTH = 2
-    TICKER_BLACKLIST = {
-        'BE', 'GO', 'IT', 'OR', 'SO', 'NO', 'UP', 'FOR', 'BY', 'AS', 'HE', 'AM', 'AN', 'DD', 'OP', 'ALL', 'YOU', 'TV', 'PM', 'HAS',
-        'ARE', 'PUMP', 'EOD', 'DAY', 'WTF', 'HIT'
-    }

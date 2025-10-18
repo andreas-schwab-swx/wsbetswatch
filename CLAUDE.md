@@ -20,6 +20,7 @@
 - **Docstrings**: Use Google-style docstrings with Args, Returns, Raises sections
 - **Function spacing**: Two blank lines before each function definition
 - **Model documentation**: Use class docstrings and field help_text
+- **Imports**: All imports must be at the top of the file (global scope). Never use imports inside functions except in rare exceptional cases
 - **Example function**:
   ```python
   def function_name(arg1, arg2):

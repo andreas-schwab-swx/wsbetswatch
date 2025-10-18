@@ -1,0 +1,17 @@
+{% extends "admin/index.html" %}
+
+{% block sidebar %}
+{{ block.super }}
+<script>
+// Add Database module after Recent actions
+document.addEventListener('DOMContentLoaded', function() {
+    var recentActions = document.getElementById('recent-actions-module');
+    if (recentActions) {
+        var dbModule = document.createElement('div');
+        dbModule.className = 'module';
+        dbModule.innerHTML = '<h2>Database</h2><ul class="actionlist"><li><a href="/admin/database-stats/">Database Statistics</a></li></ul>';
+        recentActions.parentNode.insertBefore(dbModule, recentActions.nextSibling);
+    }
+});
+</script>
+{% endblock %}

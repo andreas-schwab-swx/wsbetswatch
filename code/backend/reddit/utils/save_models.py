@@ -1,0 +1,230 @@
+# Copyright (C) 2025 softworx by andreas schwab
+# Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
+
+"""
+Database persistence functions for Reddit models.
+
+Provides functions to save Reddit posts, comments, and snapshots to the database.
+"""
+import logging
+from datetime import datetime
+from datetime import timezone as dt_timezone
+from django.utils import timezone
+from reddit.models import RedditPost, RedditComment, PostSnapshot, TickerMentionSnapshot
+
+logger = logging.getLogger('reddit')
+
+
+def save_post(praw_post, scrape_run):
+    """
+    Save Reddit post to database.
+
+    Args:
+        praw_post: Reddit post object from PRAW
+        scrape_run: ScrapeRun instance
+
+    Returns:
+        RedditPost: Saved post instance
+    """
+    post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
+
+    reddit_post, created = RedditPost.objects.update_or_create(
+        reddit_id=praw_post.id,
+        defaults={
+            'scrape_run': scrape_run,
+            'title': praw_post.title[:500],
+            'content': praw_post.selftext,
+            'author': str(praw_post.author) if praw_post.author else '[deleted]',
+            'stickied': praw_post.stickied,
+            'locked': praw_post.locked,
+            'distinguished': praw_post.distinguished,
+            'created_utc': post_time,
+            'url': praw_post.url[:500],
+        }
+    )
+
+    if created:
+        logger.debug(f'Created post: {praw_post.id}')
+    else:
+        logger.debug(f'Updated post: {praw_post.id}')
+
+    return reddit_post
+
+
+def save_comments(comments_data, reddit_post, scrape_run):
+    """
+    Save comments to database.
+
+    Args:
+        comments_data: List of comment dictionaries from get_comments_data()
+        reddit_post: RedditPost model instance
+        scrape_run: ScrapeRun instance
+
+    Returns:
+        int: Number of comments saved
+    """
+    comments_saved = 0
+    for comment_data in comments_data:
+        RedditComment.objects.update_or_create(
+            reddit_id=comment_data['reddit_id'],
+            defaults={
+                'post': reddit_post,
+                'scrape_run': scrape_run,
+                'parent_id': comment_data['parent_id'],
+                'body': comment_data['body'],
+                'author': comment_data['author'],
+                'created_utc': comment_data['created_utc'],
+            }
+        )
+        comments_saved += 1
+
+    logger.debug(f'Saved {comments_saved} comments for post {reddit_post.reddit_id}')
+    return comments_saved
+
+
+def save_post_snapshot(scrape_run, reddit_post, praw_post, snapshot_time, is_synthetic=False):
+    """
+    Save a single PostSnapshot to database.
+
+    Args:
+        scrape_run: ScrapeRun instance
+        reddit_post: RedditPost model instance
+        praw_post: Reddit post object from PRAW
+        snapshot_time: DateTime for this snapshot
+        is_synthetic: Whether this is a synthetic snapshot (default: False)
+
+    Returns:
+        PostSnapshot: Saved snapshot instance
+    """
+    snapshot_date = snapshot_time.date()
+
+    # Get previous snapshot for delta calculation
+    previous_snapshot = PostSnapshot.objects.filter(
+        post=reddit_post,
+        snapshot_date__lt=snapshot_date
+    ).order_by('-snapshot_date').first()
+
+    # Calculate deltas
+    if previous_snapshot:
+        score_delta = praw_post.score - previous_snapshot.score
+        comments_delta = praw_post.num_comments - previous_snapshot.comments_count
+        crosspost_delta = praw_post.num_crossposts - previous_snapshot.crosspost_count
+        upvote_ratio_delta = praw_post.upvote_ratio - previous_snapshot.upvote_ratio
+    else:
+        # First snapshot - all values are deltas from 0
+        score_delta = praw_post.score
+        comments_delta = praw_post.num_comments
+        crosspost_delta = praw_post.num_crossposts
+        upvote_ratio_delta = praw_post.upvote_ratio
+
+    snapshot, created = PostSnapshot.objects.update_or_create(
+        post=reddit_post,
+        snapshot_date=snapshot_date,
+        defaults={
+            'scrape_run': scrape_run,
+            'score': praw_post.score,
+            'comments_count': praw_post.num_comments,
+            'crosspost_count': praw_post.num_crossposts,
+            'upvote_ratio': praw_post.upvote_ratio,
+            'score_delta': score_delta,
+            'comments_delta': comments_delta,
+            'crosspost_delta': crosspost_delta,
+            'upvote_ratio_delta': upvote_ratio_delta,
+            'is_synthetic': is_synthetic,
+        }
+    )
+
+    logger.debug(f'{"Created" if created else "Updated"} snapshot for post {reddit_post.reddit_id} on {snapshot_date}')
+    return snapshot
+
+
+def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, snapshot_time, is_synthetic=False):
+    """
+    Save TickerMentionSnapshot entries to database for all mentioned tickers.
+
+    Resolves aliases to primary stocks and aggregates counts. For example, if both
+    BTC and BITCOIN are mentioned, their counts are summed under the primary stock BITCOIN.
+
+    Args:
+        scrape_run: ScrapeRun instance
+        reddit_post: RedditPost model instance
+        ticker_post_mentions: Dict of {ticker_symbol: count} for post mentions
+        ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions
+        snapshot_time: DateTime for this snapshot
+        is_synthetic: Whether this is a synthetic snapshot (default: False)
+
+    Returns:
+        int: Number of snapshots created
+    """
+    from stocks.models import Stock
+
+    snapshot_date = snapshot_time.date()
+    snapshots_created = 0
+
+    # Get all unique tickers from both dicts
+    all_tickers = set(ticker_post_mentions.keys()) | set(ticker_comments_mentions.keys())
+
+    # Resolve aliases and aggregate counts by primary stock
+    primary_stock_mentions = {}  # {primary_stock: {'post': count, 'comment': count}}
+
+    for ticker_symbol in all_tickers:
+        # Get Stock object for this ticker
+        stock = Stock.objects.filter(symbol=ticker_symbol).first()
+        if not stock:
+            logger.warning(f'Stock {ticker_symbol} not found in database, skipping snapshot')
+            continue
+
+        # Resolve alias to primary stock
+        primary_stock = stock.get_primary_stock()
+
+        # Get counts for this ticker (alias or primary)
+        post_count = ticker_post_mentions.get(ticker_symbol, 0)
+        comment_count = ticker_comments_mentions.get(ticker_symbol, 0)
+
+        # Aggregate counts under primary stock
+        if primary_stock not in primary_stock_mentions:
+            primary_stock_mentions[primary_stock] = {'post': 0, 'comment': 0}
+
+        primary_stock_mentions[primary_stock]['post'] += post_count
+        primary_stock_mentions[primary_stock]['comment'] += comment_count
+
+    # Create snapshots for each primary stock
+    for stock, counts in primary_stock_mentions.items():
+        post_mention_count = counts['post']
+        comment_mention_count = counts['comment']
+
+        # Get previous snapshot for delta calculation
+        previous_snapshot = TickerMentionSnapshot.objects.filter(
+            post=reddit_post,
+            stock=stock,
+            snapshot_date__lt=snapshot_date
+        ).order_by('-snapshot_date').first()
+
+        # Calculate deltas
+        if previous_snapshot:
+            post_mention_delta = post_mention_count - previous_snapshot.post_mention_count
+            comment_mention_delta = comment_mention_count - previous_snapshot.comment_mention_count
+        else:
+            # First snapshot - all values are deltas from 0
+            post_mention_delta = post_mention_count
+            comment_mention_delta = comment_mention_count
+
+        snapshot, created = TickerMentionSnapshot.objects.update_or_create(
+            post=reddit_post,
+            stock=stock,
+            snapshot_date=snapshot_date,
+            defaults={
+                'scrape_run': scrape_run,
+                'post_mention_count': post_mention_count,
+                'comment_mention_count': comment_mention_count,
+                'post_mention_delta': post_mention_delta,
+                'comment_mention_delta': comment_mention_delta,
+                'is_synthetic': is_synthetic,
+            }
+        )
+
+        total_mentions = post_mention_count + comment_mention_count
+        logger.debug(f'{"Created" if created else "Updated"} ticker mention snapshot for {stock.symbol} in post {reddit_post.reddit_id} on {snapshot_date}: {total_mentions} mentions')
+        snapshots_created += 1
+
+    return snapshots_created

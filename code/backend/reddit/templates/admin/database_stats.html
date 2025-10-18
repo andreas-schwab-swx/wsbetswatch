@@ -1,0 +1,37 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% trans 'Home' %}</a>
+    &rsaquo; {% trans 'Database Statistics' %}
+</div>
+{% endblock %}
+
+{% block content %}
+
+<div class="module">
+    <table style="width: 100%;">
+        <thead>
+            <tr>
+                <th style="text-align: left;">Model</th>
+                <th style="text-align: right;">Count</th>
+                <th style="text-align: left;">App</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for stat in stats %}
+            <tr class="{% cycle 'row1' 'row2' %}">
+                <td><strong>{{ stat.verbose_name }}</strong></td>
+                <td style="text-align: right;">{{ stat.count }}</td>
+                <td>{{ stat.app_label }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<p style="margin-top: 20px;">
+    <a href="{% url 'admin:index' %}">&laquo; {% trans 'Back to admin home' %}</a>
+</p>
+{% endblock %}

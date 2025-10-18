@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timedelta, date
 from datetime import timezone as dt_timezone
 from scipy.stats import beta as beta_dist
-from .scraping import find_ticker_mentions
+from .scraping_old import find_ticker_mentions
 
 logger = logging.getLogger('reddit')
 
@@ -312,7 +312,7 @@ class SyntheticSnapshotGenerator:
             comments_by_date: Dict of date -> list of comment texts
             scrape_run: ScrapeRun instance
         """
-        from reddit.models import PostTickerMentionSnapshot
+        from reddit.models import TickerMentionSnapshot
         from stocks.models import Stock
 
         try:
@@ -349,7 +349,7 @@ class SyntheticSnapshotGenerator:
             # Today's snapshot is real, historical ones are synthetic
             is_synthetic = (day_offset < days_old)
 
-            PostTickerMentionSnapshot.objects.update_or_create(
+            TickerMentionSnapshot.objects.update_or_create(
                 post=reddit_post,
                 stock=stock,
                 snapshot_date=snapshot_date,
