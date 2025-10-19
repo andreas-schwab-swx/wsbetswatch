@@ -46,7 +46,6 @@ class Command(BaseCommand):
         Otherwise continues from the oldest post in database by deleting it and re-scraping.
         """
         # Fixed settings - no parameters needed
-        self.TIME_WINDOW_DAYS = 365
         post_limit = 400
 
         # Create scrape run using utility function

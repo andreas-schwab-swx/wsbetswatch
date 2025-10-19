@@ -398,6 +398,36 @@ def get_post_age(post_created_utc, reference_time=None):
     return round(total_days, 2)
 
 
+def get_cutoff_datetime(start_utc, time_window):
+    """
+    Calculate cutoff datetime aligned to DAY_START_HOUR boundary.
+
+    Calculates start_utc + time_window days, aligned to DAY_START_HOUR (9:00 AM).
+    Can be used with positive time_window (future) or negative (past).
+
+    Args:
+        start_utc: Starting datetime (timezone-aware)
+        time_window: Number of days to add (can be negative)
+
+    Returns:
+        DateTime: Cutoff datetime at DAY_START_HOUR (timezone-aware)
+
+    Examples:
+        # Post tracking end: post creation + 7 days
+        get_cutoff_datetime(post_created_utc, RedditScraperConfig.TRACKING_WINDOW_DAYS)
+
+        # Track existing posts: today - 7 days
+        get_cutoff_datetime(now, -RedditScraperConfig.TRACKING_WINDOW_DAYS)
+    """
+    shift_hours = 24 - RedditScraperConfig.DAY_START_HOUR
+    start_date = (start_utc + timedelta(hours=shift_hours)).date()
+    end_date = start_date + timedelta(days=time_window)
+    cutoff = timezone.make_aware(
+        timezone.datetime(end_date.year, end_date.month, end_date.day, RedditScraperConfig.DAY_START_HOUR)
+    )
+    return cutoff
+
+
 def remove_emojis(text):
     """
     Remove emoji and special unicode characters from text.

@@ -8,13 +8,22 @@ Phase 1 of two-phase import: Collects post IDs without fetching comments.
 Can collect from: hot, rising, gilded, top (all/year/month/week), controversial (all/year/month/week)
 """
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
 from reddit.models import PostQueue
-from reddit.utils import initialize_subreddit_wallstreetbets
+from reddit.utils.scraping import initialize_subreddit_wallstreetbets
 
 logger = logging.getLogger('reddit')
+
+# Configure simple logging format for this command
+# Remove existing handlers to avoid duplicate output
+logger.handlers.clear()
+handler = logging.StreamHandler()
+handler.setFormatter(logging.Formatter('%(message)s'))
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 
 class Command(BaseCommand):
@@ -97,6 +106,11 @@ class Command(BaseCommand):
         collected = 0
         duplicates = 0
         skipped = 0
+        skipped_old = 0
+
+        # Calculate cutoff date (only posts from last 365 days)
+        now = datetime.now(dt_timezone.utc)
+        cutoff_date = now - timedelta(days=365)
 
         subreddit = initialize_subreddit_wallstreetbets()
         if not subreddit:
@@ -121,6 +135,11 @@ class Command(BaseCommand):
                 try:
                     post_time = datetime.fromtimestamp(post.created_utc, tz=dt_timezone.utc)
 
+                    # Skip posts older than 365 days
+                    if post_time < cutoff_date:
+                        skipped_old += 1
+                        continue
+
                     # Skip posts with low score
                     if post.score < self.MIN_SCORE:
                         skipped += 1
@@ -142,5 +161,8 @@ class Command(BaseCommand):
 
         except Exception as e:
             logger.error(f'Error collecting from {mode} ({time_filter}): {e}')
+
+        if skipped_old > 0:
+            logger.info(f'  Skipped {skipped_old} posts older than 365 days')
 
         return collected, duplicates, skipped

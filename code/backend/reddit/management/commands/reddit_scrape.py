@@ -113,7 +113,7 @@ All filters are documented inline with rationale.
 import logging
 import re
 import time
-from datetime import datetime, timedelta, date
+from datetime import datetime
 from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
 from django.utils import timezone
@@ -125,7 +125,8 @@ from reddit.utils.scraping import (
     complete_scrape_run,
     initialize_subreddit_wallstreetbets,
     process_new_post,
-    process_existing_post
+    process_existing_post,
+    get_cutoff_datetime
 )
 
 logger = logging.getLogger('reddit')
@@ -214,7 +215,10 @@ class Command(BaseCommand):
         """
         # Initialize counters and metrics
         now = datetime.now(dt_timezone.utc)  # Current time (timezone-aware)
-        time_threshold = now - timedelta(days=self.TIME_WINDOW_DAYS) # Calculate time threshold
+
+        # Calculate time threshold: TIME_WINDOW_DAYS ago, aligned to 9:00 AM
+        time_threshold = get_cutoff_datetime(now, -self.TIME_WINDOW_DAYS)
+
         posts_count = 0  # Total posts that passed all filters
         posts_ignored_count = 0  # Total posts filtered out
         comments_count = 0  # Total comments from processed posts
@@ -316,7 +320,10 @@ class Command(BaseCommand):
 
         # Initialize counters and metrics
         now = datetime.now(dt_timezone.utc)
-        time_threshold = now - timedelta(days=self.TRACKING_WINDOW_DAYS) # Calculate time threshold
+
+        # Calculate time threshold: TRACKING_WINDOW_DAYS ago, aligned to 9:00 AM
+        time_threshold = get_cutoff_datetime(now, -self.TRACKING_WINDOW_DAYS)
+
         posts_count = 0
         posts_ignored_count = 0  # Total posts filtered out
         comments_count = 0

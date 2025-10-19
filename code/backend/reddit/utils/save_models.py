@@ -9,7 +9,6 @@ Provides functions to save Reddit posts, comments, and snapshots to the database
 import logging
 from datetime import datetime
 from datetime import timezone as dt_timezone
-from django.utils import timezone
 from reddit.models import RedditPost, RedditComment, PostSnapshot, TickerMentionSnapshot
 
 logger = logging.getLogger('reddit')
@@ -53,7 +52,7 @@ def save_post(praw_post, scrape_run):
 
 def save_comments(comments_data, reddit_post, scrape_run):
     """
-    Save comments to database.
+    Save comments to database (only within TRACKING_WINDOW_DAYS from post creation).
 
     Args:
         comments_data: List of comment dictionaries from get_comments_data()
@@ -63,8 +62,18 @@ def save_comments(comments_data, reddit_post, scrape_run):
     Returns:
         int: Number of comments saved
     """
+    from reddit.utils.scraping import get_cutoff_datetime
+    from reddit.config import RedditScraperConfig
+
+    # Calculate cutoff: TRACKING_WINDOW_DAYS after post, ending at 9:00 AM
+    cutoff = get_cutoff_datetime(reddit_post.created_utc, RedditScraperConfig.TRACKING_WINDOW_DAYS)
+
     comments_saved = 0
     for comment_data in comments_data:
+        # Skip comments after tracking window
+        if comment_data['created_utc'] > cutoff:
+            continue
+
         RedditComment.objects.update_or_create(
             reddit_id=comment_data['reddit_id'],
             defaults={
