@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    {% load static %}
+    <meta charset="UTF-8">
+
+    <title>{% block title %}WSBetsWatCH - WallStreetBets Stock Sentiment Tracker{% endblock %}</title>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="WSBetsWatCH - Track trending stocks and sentiment from r/wallstreetbets. Real-time stock mention heatmap and trading sentiment analysis.">
+    <meta name="keywords" content="wallstreetbets, stock analysis, sentiment analysis, reddit trading, stock heatmap, wsb, trading sentiment, stock mentions">
+    <meta name="author" content="Andreas Schwab">
+    <meta name="robots" content="index, follow">
+
+    <meta property="og:title" content="WSBetsWatCH - WallStreetBets Stock Sentiment Tracker">
+    <meta property="og:description" content="Track trending stocks and sentiment from r/wallstreetbets in real-time">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ request.build_absolute_uri }}">
+    <meta property="og:image" content="{% static 'img/og-image.png' %}">
+
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="WSBetsWatCH">
+    <meta name="twitter:description" content="WallStreetBets Stock Sentiment Tracker - Real-time heatmap and analysis">
+
+    <meta name="theme-color" content="#212529" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+
+    <link rel="canonical" href="{{ request.build_absolute_uri }}">
+    <link rel="icon" type="image/x-icon" href="{% static 'img/favicon.ico' %}">
+
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <header>
+        <nav class="navbar navbar-expand-lg navbar-dark navbar-gradient">
+            <div class="container-fluid">
+                <a href="/" class="navbar-brand">
+                    <img src="{% static 'img/logo.png' %}" alt="WSBETSWATCH" width="250">
+                </a>
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+                <div class="collapse navbar-collapse" id="navbarNav">
+                    <ul class="navbar-nav ms-auto">
+                        <li class="nav-item">
+                            <button id="theme-toggle" class="btn btn-outline-primary btn-sm" type="button" title="Theme umschalten">
+                                <i id="theme-icon-light" class="fa-regular fa-sun"></i>
+                                <i id="theme-icon-dark" class="fa-regular fa-moon d-none"></i>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container-fluid mt-4">
+        {% block content %}
+        {% endblock %}
+    </main>
+
+    <footer class="container-fluid mt-5 py-4 border-top">
+        <p class="text-center text-muted">Django WSBets &copy; 2025</p>
+    </footer>
+
+    {% load static %}
+    <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+    <script>
+        // Color mode toggler
+        (() => {
+            'use strict'
+
+            const getStoredTheme = () => localStorage.getItem('theme')
+            const setStoredTheme = theme => localStorage.setItem('theme', theme)
+
+            const getPreferredTheme = () => {
+                const storedTheme = getStoredTheme()
+                if (storedTheme) {
+                    return storedTheme
+                }
+                return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+            }
+
+            const setTheme = theme => {
+                document.documentElement.setAttribute('data-bs-theme', theme)
+            }
+
+            const showActiveTheme = theme => {
+                const iconLight = document.querySelector('#theme-icon-light')
+                const iconDark = document.querySelector('#theme-icon-dark')
+
+                if (!iconLight || !iconDark) return
+
+                if (theme === 'dark') {
+                    iconLight.classList.add('d-none')
+                    iconDark.classList.remove('d-none')
+                } else {
+                    iconLight.classList.remove('d-none')
+                    iconDark.classList.add('d-none')
+                }
+            }
+
+            // Set theme immediately to prevent flash
+            setTheme(getPreferredTheme())
+
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+                const storedTheme = getStoredTheme()
+                if (storedTheme !== 'light' && storedTheme !== 'dark') {
+                    setTheme(getPreferredTheme())
+                }
+            })
+
+            window.addEventListener('DOMContentLoaded', () => {
+                showActiveTheme(getPreferredTheme())
+
+                const toggle = document.querySelector('#theme-toggle')
+                if (toggle) {
+                    toggle.addEventListener('click', () => {
+                        const currentTheme = getPreferredTheme()
+                        const newTheme = currentTheme === 'light' ? 'dark' : 'light'
+                        setStoredTheme(newTheme)
+                        setTheme(newTheme)
+                        showActiveTheme(newTheme)
+                    })
+                }
+            })
+        })()
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

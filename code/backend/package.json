@@ -1,0 +1,31 @@
+{
+  "name": "django-wsbets",
+  "version": "1.0.0",
+  "description": "Django WSBets - Frontend assets and development tools",
+  "scripts": {
+    "build": "./static_src/scripts/build-static.sh",
+    "watch": "sass --no-source-map --watch --silence-deprecation=import --silence-deprecation=global-builtin --silence-deprecation=color-functions static_src/scss:static/css",
+    "dev": "npm run watch"
+  },
+  "keywords": [
+    "django",
+    "bootstrap",
+    "scss",
+    "frontend",
+    "wallstreetbets"
+  ],
+  "author": "softworx by andreas schwab",
+  "license": "GPL-3.0",
+  "dependencies": {
+    "@fontsource-utils/scss": "^0.2.2",
+    "@fontsource/fira-sans": "^5.2.7",
+    "@fortawesome/fontawesome-free": "^7.1.0",
+    "@popperjs/core": "^2.11.8",
+    "bootstrap": "^5.3.3"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-code": "latest",
+    "@openai/codex": "latest",
+    "sass": "^1.83.0"
+  }
+}

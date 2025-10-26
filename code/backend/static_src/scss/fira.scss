@@ -1,0 +1,10 @@
+@import "../../node_modules/@fontsource-utils/scss/src/mixins";
+@import "../../node_modules/@fontsource/fira-sans/scss/metadata";
+
+@include faces(
+  $metadata: $metadata,
+  $subsets: latin,
+  $weights: 400 700,
+  $styles: normal italic,
+  $directory: "../webfonts"
+);

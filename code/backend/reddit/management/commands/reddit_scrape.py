@@ -10,105 +10,63 @@ of posts and ticker mentions with accurate delta calculations.
 WORKFLOW OVERVIEW:
 ==================
 
-1. FETCH POSTS FROM REDDIT
-   - Fetches posts from last TIME_WINDOW_DAYS (default: 3 days) using Reddit API
-   - Applies MIN_SCORE filter (default: 10) to focus on relevant posts
+1. SCRAPE NEW POSTS (last TIME_WINDOW_DAYS = 3 days)
+   - Fetches posts from Reddit API using get_scrape_day_start()
+   - Time threshold aligned to 9:00 AM boundary
+   - Filters: MIN_SCORE per hour, MIN_COMMENTS per hour, TICKER_THRESHOLD
+   - Processes posts through process_new_post():
+     * Post age > 1 day: Creates synthetic snapshots over post lifetime
+     * Post age ≤ 1 day: Creates single real snapshot
+   - Skips posts already in database (handled by track_existing_posts)
 
-2. CLASSIFY POSTS INTO THREE CATEGORIES:
+2. TRACK EXISTING POSTS (last TRACKING_WINDOW_DAYS = 7 days)
+   - Fetches existing posts from database using get_scrape_day_start()
+   - Time threshold aligned to 9:00 AM boundary
+   - Checks if snapshot for today already exists (skip if yes)
+   - Calculates delta from last snapshot
+   - Filters: MIN_SCORE per hour since last snapshot, MIN_COMMENTS per hour
+   - Creates new snapshot if activity threshold met:
+     * Snapshot delta > 1 day: Creates incremental synthetic snapshots
+     * Snapshot delta = 1 day: Creates single real snapshot
 
-   A) EXISTING POSTS (already in database):
-      → Update with new snapshot
-      → Calculate accurate deltas from previous snapshot
-      → Set is_synthetic=False (real data)
+3. TIME BOUNDARIES (9:00 AM Alignment):
+   - All time calculations use DAY_START_HOUR (9:00 AM UTC)
+   - get_scrape_day_start(now, days_back):
+     * If now = 18 Oct 14:30, days_back = 3 → 15 Oct 09:00
+     * If now = 18 Oct 08:30, days_back = 3 → 14 Oct 09:00 (before 9:00!)
+   - get_cutoff_datetime(post_created, days_forward):
+     * Post created 15 Oct 12:00, days = 7 → 22 Oct 09:00
+   - Comment saving: Only saves comments within TRACKING_WINDOW_DAYS (7 days)
 
-   B) NEW POSTS (≤25 hours old, not in database):
-      → Create post in database
-      → Create first snapshot with Delta=0 (no baseline)
-      → Set is_synthetic=False (real data)
-      → Rationale: New posts within 25h window are captured immediately
+4. SYNTHETIC SNAPSHOTS:
+   - Created when post age > 1 day or snapshot delta > 1 day
+   - Uses real comment timestamps to calculate activity distribution per day
+   - Score/comments distributed proportionally based on comment distribution
+   - Example: 40% comments on day 1 → 40% of score/comments assigned to day 1
+   - Marked with is_synthetic=True
+   - Limited to TRACKING_WINDOW_DAYS (7 days max)
 
-   C) LATE DISCOVERY (>25h old, not in database, high score):
-      → Post was initially below MIN_SCORE, now viral
-      → Create post in database
-      → Generate SYNTHETIC historical snapshots (Beta distribution)
-         - Uses comment timestamps for accurate historical reconstruction
-         - Distributes score/comments over time using statistical model
-         - Set is_synthetic=True for historical snapshots
-      → Create current snapshot with real data (is_synthetic=False)
-      → Rationale: Better to have interpolated history than no data
-
-   D) IGNORED POSTS (old, not in DB, low score):
-      → Skip completely
-      → Would have incorrect deltas without history
-
-3. ACTIVITY-BASED TRACKING (posts older than TIME_WINDOW_DAYS):
-   - Posts beyond 3-day window are checked from database
-   - Only continue tracking if MIN_DAILY_COMMENTS threshold is met
-   - Maximum tracking duration: TRACKING_WINDOW_DAYS (7 days)
-   - Analysis shows 98% of posts are inactive after 1-2 days
-
-4. DELTA CALCULATION STRATEGY:
-   - First snapshot: Delta = 0 (no comparison baseline)
-   - Subsequent snapshots: Delta = current - previous snapshot
-   - Synthetic snapshots: Calculated from interpolated values
-   - Real snapshots: Calculated from actual Reddit data
-
-5. DATA QUALITY FLAGS:
-   - is_synthetic=True: Interpolated historical data (Beta distribution)
-   - is_synthetic=False: Real snapshot from Reddit API
-   - Allows filtering and analysis based on data quality
-
-6. TICKER MENTION TRACKING:
-   - Searches post title, content AND all comments
-   - Comments are fetched using post.comments.replace_more(limit=0)
+5. TICKER MENTION TRACKING:
+   - Searches post title, content AND comments (max 1000 comments)
    - Separates post_mention_count vs comment_mention_count
-   - Only creates snapshots if total mentions >= MENTION_THRESHOLD (2)
-   - Provides visibility into where discussion happens (post vs comments)
+   - Only tracks if total mentions >= TICKER_THRESHOLD (2)
+   - Resolves ticker aliases to primary stock symbols
+   - Creates TickerMentionSnapshot for each stock per day
 
-7. SCRAPE DAY DEFINITION (9:00 AM Boundary):
-   - Scrape day = the date when scrape runs at 9:00 AM
-   - Scrape captures all activity from previous 9:00 AM to current 9:00 AM
-   - Comments assigned to scrape day based on 9:00 AM boundary:
-     * Scrape runs Oct 14 at 9:00 AM → Scrape Day = Oct 14
-     * Comment at Oct 13 12:00 → belongs to Oct 14 scrape day
-     * Comment at Oct 14 08:00 → belongs to Oct 14 scrape day (before 9:00!)
-     * Comment at Oct 14 09:00 → belongs to Oct 15 scrape day (at/after 9:00)
-   - Example: Post created Oct 13 12:00
-     * Oct 14 scrape (9:00 AM): snapshot for Oct 14 with comments from Oct 13 12:00 to Oct 14 09:00
-     * Oct 15 scrape (9:00 AM): snapshot for Oct 15 with comments from Oct 14 09:00 to Oct 15 09:00
-   - This ensures consistency between daily and historical scraping
-
-EXAMPLE SCENARIOS:
-==================
-
-Scenario A: Normal Daily Post
-  Day 1, 10:00: Post created (score=15)
-    → reddit_scrape at 11:00: Create post, snapshot (delta=0, is_synthetic=False)
-  Day 2, 11:00: reddit_scrape runs
-    → Update: Create snapshot (delta=calculated, is_synthetic=False)
-  Day 3, 11:00: reddit_scrape runs
-    → Update: Create snapshot (delta=calculated, is_synthetic=False)
-
-Scenario B: Late Viral Post
-  Day 1: Post created (score=5, below MIN_SCORE=10)
-    → reddit_scrape: Ignored (too low)
-  Day 2: Post goes viral (score=500)
-    → reddit_scrape finds it (>25h old, not in DB, score>HIGH_SCORE_THRESHOLD)
-    → Create post in DB
-    → Generate synthetic snapshots for Day 1 (is_synthetic=True)
-    → Create real snapshot for Day 2 (is_synthetic=False)
-  Day 3: Continue normal tracking
-
-Scenario C: Stale Post
-  Day 5: Post has <10 new comments yesterday
-    → Activity check: Skip (below MIN_DAILY_COMMENTS)
-    → No snapshot created
-    → Post drops out of tracking
+6. DATA REFRESH:
+   - Refreshes DailyTickerAggregate materialized view after scraping
+   - Ensures aggregated statistics are up-to-date
+   - Runs before completing scrape run
 
 CONFIGURATION:
 ==============
-See class constants below for thresholds and filters.
-All filters are documented inline with rationale.
+All configuration from RedditScraperConfig:
+- TIME_WINDOW_DAYS = 3 (new post fetch window)
+- TRACKING_WINDOW_DAYS = 7 (maximum tracking duration)
+- MIN_SCORE = 1 (score per hour threshold)
+- MIN_COMMENTS = 0.5 (comments per hour threshold)
+- TICKER_THRESHOLD = 2 (minimum ticker mentions)
+- DAY_START_HOUR = 9 (9:00 AM UTC boundary)
 """
 import logging
 import re
@@ -126,7 +84,8 @@ from reddit.utils.scraping import (
     initialize_subreddit_wallstreetbets,
     process_new_post,
     process_existing_post,
-    get_cutoff_datetime
+    get_scrape_day_start,
+    refresh_ticker_aggregates
 )
 
 logger = logging.getLogger('reddit')
@@ -176,9 +135,11 @@ class Command(BaseCommand):
             # Scrape posts and collect metrics
             posts_count, comments_count = self.scrape_new_posts(scrape_run)
             posts_count, comments_count = self.track_existing_posts(scrape_run)
-            
-            # Print results
-            #self.print_results(posts_count, ticker_counts, ticker_scores, ticker_ratios, pcomments_count)
+
+            # Refresh materialized view before completing scrape run
+            logger.info('Refreshing daily ticker aggregate view...')
+            refresh_ticker_aggregates()
+            logger.info('Daily ticker aggregate view refreshed')
 
             # Complete scrape run using utility function
             complete_scrape_run(scrape_run, posts_count, comments_count, 'completed')
@@ -187,11 +148,6 @@ class Command(BaseCommand):
             logger.error(f'Scrape in reddit_scrape failed: {e}')
             complete_scrape_run(scrape_run, 0, 0, 'failed')
             return
-
-        # Refresh materialized view using utility function
-        #logger.info('Refreshing daily ticker aggregate view...')
-        #refresh_ticker_aggregates()
-        #logger.info('Daily ticker aggregate view refreshed')
 
 
 
@@ -217,7 +173,7 @@ class Command(BaseCommand):
         now = datetime.now(dt_timezone.utc)  # Current time (timezone-aware)
 
         # Calculate time threshold: TIME_WINDOW_DAYS ago, aligned to 9:00 AM
-        time_threshold = get_cutoff_datetime(now, -self.TIME_WINDOW_DAYS)
+        time_threshold = get_scrape_day_start(now, self.TIME_WINDOW_DAYS)
 
         posts_count = 0  # Total posts that passed all filters
         posts_ignored_count = 0  # Total posts filtered out
@@ -238,6 +194,9 @@ class Command(BaseCommand):
         )
         logger.info('=' * 135)
 
+        # Calculate upper threshold: today's scrape day start (9:00 AM)
+        upper_threshold = get_scrape_day_start(now, 0)
+
         for praw_post in subreddit.new(limit=1000):
             post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
 
@@ -245,6 +204,12 @@ class Command(BaseCommand):
             if post_time < time_threshold:
                 logger.info(f'Reached time threshold after processed post nr {posts_count}')
                 break
+
+            # Skip posts created after today's scrape day start (9:00 AM)
+            # These belong to tomorrow's scrape
+            if post_time >= upper_threshold:
+                posts_ignored_count += 1
+                continue
 
             # Process post (filter, analyze, save to database)
             if process_new_post(praw_post, now, scrape_run):
@@ -256,49 +221,6 @@ class Command(BaseCommand):
         logger.info(f'Total posts analyzed: {posts_count}')
 
         return posts_count, comments_count
-
-
-
-    def delete_all_but_first_snapshots(self):
-        """
-        Delete all snapshots except the first one for each post.
-
-        This is used for testing to reset snapshot data while keeping the initial
-        snapshot for each post.
-
-        Returns:
-            int: Number of snapshots deleted
-        """
-        from reddit.models import PostSnapshot, TickerMentionSnapshot
-
-        # Get all posts
-        posts = RedditPost.objects.all()
-        total_deleted = 0
-
-        for post in posts:
-            # Get all snapshots for this post, ordered by snapshot_date
-            post_snapshots = PostSnapshot.objects.filter(post=post).order_by('snapshot_date')
-
-            if post_snapshots.count() > 1:
-                # Keep first, delete rest
-                first_snapshot = post_snapshots.first()
-                snapshots_to_delete = post_snapshots.exclude(id=first_snapshot.id)
-                deleted_count = snapshots_to_delete.count()
-                snapshots_to_delete.delete()
-                total_deleted += deleted_count
-
-            # Do the same for TickerMentionSnapshots
-            ticker_snapshots = TickerMentionSnapshot.objects.filter(post=post).order_by('snapshot_date')
-
-            if ticker_snapshots.count() > 1:
-                first_ticker = ticker_snapshots.first()
-                ticker_to_delete = ticker_snapshots.exclude(id=first_ticker.id)
-                deleted_count = ticker_to_delete.count()
-                ticker_to_delete.delete()
-                total_deleted += deleted_count
-
-        logger.info(f'Deleted {total_deleted} snapshots (kept first snapshot for each post)')
-        return total_deleted
 
 
     def track_existing_posts(self, scrape_run):
@@ -315,14 +237,11 @@ class Command(BaseCommand):
         Returns:
             Tuple of (posts_count, comments_count)
         """
-        # TESTING: Delete all snapshots except first one for each post
-        self.delete_all_but_first_snapshots()
-
         # Initialize counters and metrics
         now = datetime.now(dt_timezone.utc)
 
         # Calculate time threshold: TRACKING_WINDOW_DAYS ago, aligned to 9:00 AM
-        time_threshold = get_cutoff_datetime(now, -self.TRACKING_WINDOW_DAYS)
+        time_threshold = get_scrape_day_start(now, self.TRACKING_WINDOW_DAYS)
 
         posts_count = 0
         posts_ignored_count = 0  # Total posts filtered out

@@ -108,6 +108,9 @@ WORKDIR /code
 # Copy Python requirements file and install dependencies
 COPY ./config/wsbets-django-requirements.txt /tmp/requirements.txt
 
+# Copy Node.js package.json for npm dependencies
+COPY ./config/wsbets-django-package.json /tmp/package.json
+
 # Create Claude configuration directory
 RUN mkdir -p /home/$USERNAME/.claude && \
     chown -R $USERNAME:$USERNAME /home/$USERNAME/.claude

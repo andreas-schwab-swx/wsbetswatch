@@ -165,17 +165,18 @@ services:
     environment:
       - TZ=Europe/Vienna
       - PASSWORD=${CODE_SERVER_PASSWORD}
-    command: ["/home/swx/.local/bin/code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "password", "--cert", "/home/swx/certs/wsbets-django.pem", "--cert-key", "/home/swx/certs/wsbets-django-key.pem", "/home/swx/project"]
+    command: ["/home/swx/.local/bin/code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "password", "--cert", "/home/swx/certs/wsbets-django.pem", "--cert-key", "/home/swx/certs/wsbets-django-key.pem", "/workspace"]
     volumes:
       # Mount the entire repository root for dev-container access to git
       - ..:/workspace
       # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
       - ../data/containers/wsbets-code-server/host-mounts:/host-mounts
-      # Codeserver config directory
-      - ../data/containers/wsbets-code-server/config:/home/swx/.local/share/code-server
-      # VS Code extensions and settings
-      - ../data/containers/wsbets-code-server/extensions:/home/swx/.vscode-server
-      - ../data/containers/wsbets-code-server/user-data:/home/swx/.config/Code
+      # Code-server data directory (contains all VS Code settings, extensions, logs)
+      - ../data/containers/wsbets-code-server/local_share_code-server:/home/swx/.local/share/code-server
+      # Config directory (code-server settings, other app configs)
+      - ../data/containers/wsbets-code-server/config:/home/swx/.config
+      # Extension data directories
+      - ../data/containers/wsbets-code-server/continue:/home/swx/.continue
       # Mount certificates for HTTPS
       - ../data/containers/wsbets-nginx/certs:/home/swx/certs:ro
     networks:
@@ -190,20 +191,20 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  wsbets-ollama:
-    image: ollama/ollama:latest
-    container_name: wsbets-ollama
-    hostname: wsbets-ollama
-    restart: unless-stopped
-    environment:
-      - OLLAMA_MODELS=/root/.ollama/models
-      - TZ=Europe/Vienna
-    ports:
-      - "11434:11434"
-    volumes:
-      - ../data/containers/wsbets-ollama:/root/.ollama
-    networks:
-      - wsbets-net
+  # wsbets-ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: wsbets-ollama
+  #   hostname: wsbets-ollama
+  #   restart: unless-stopped
+  #   environment:
+  #     - OLLAMA_MODELS=/root/.ollama/models
+  #     - TZ=Europe/Vienna
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ../data/containers/wsbets-ollama:/root/.ollama
+  #   networks:
+  #     - wsbets-net
 
   # wsbets-openwebui:
   #   image: ghcr.io/open-webui/open-webui:latest

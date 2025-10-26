@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from django.conf import settings
 from django.utils import timezone
-from reddit.models import ScrapeRun, RedditPost, PostSnapshot
+from reddit.models import ScrapeRun, RedditPost, PostSnapshot, DailyTickerAggregate
 from reddit.config import RedditScraperConfig
 from reddit.utils.ticker import get_post_ticker_mentions
 from reddit.utils.save_models import save_post, save_comments, save_post_snapshot, save_ticker_mention_snapshot
@@ -214,8 +214,12 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         bool: True if snapshot was created, False if skipped
     """
     # Calculate scrape day (9:00 AM boundary)
-    # TESTING: Add 1 day to simulate tomorrow's scrape
-    scrape_day = now.date()
+    # Before 9:00 AM → yesterday's scrape day
+    # At/after 9:00 AM → today's scrape day
+    if now.hour < RedditScraperConfig.DAY_START_HOUR:
+        scrape_day = (now - timedelta(days=1)).date()
+    else:
+        scrape_day = now.date()
 
     # Check if snapshot for today already exists
     existing_snapshot = PostSnapshot.objects.filter(
@@ -244,13 +248,8 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
     snapshot_delta_hours = snapshot_delta_days * 24
 
     # Calculate delta values (difference since last snapshot)
-    # TESTING: Use random factor to simulate varying activity
-    #import random
-    #random_factor = random.uniform(0.7, 1.0)
     delta_score = int(praw_post.score - last_snapshot.score)
-    #delta_score = int(praw_post.score - (last_snapshot.score * random_factor))
     delta_comments = int(praw_post.num_comments - last_snapshot.comments_count)
-    #delta_comments = int(praw_post.num_comments - (last_snapshot.comments_count * random_factor))
 
     # Skip posts with less than MIN_SCORE per hour since last snapshot
     if delta_score < snapshot_delta_hours * RedditScraperConfig.MIN_SCORE:
@@ -375,6 +374,20 @@ def get_comments_data(praw_post):
         return '', []
     
 
+def refresh_ticker_aggregates():
+    """
+    Refresh the materialized view for daily ticker aggregates.
+
+    This updates the aggregated statistics after scraping is complete.
+    """
+
+    try:
+        DailyTickerAggregate.refresh()
+        logger.info('Refreshed daily ticker aggregate view')
+    except Exception as e:
+        logger.error(f'Failed to refresh daily ticker aggregates: {e}')
+
+
 def get_post_age(post_created_utc, reference_time=None):
     """
     Calculate post age in days with decimal precision.
@@ -403,11 +416,11 @@ def get_cutoff_datetime(start_utc, time_window):
     Calculate cutoff datetime aligned to DAY_START_HOUR boundary.
 
     Calculates start_utc + time_window days, aligned to DAY_START_HOUR (9:00 AM).
-    Can be used with positive time_window (future) or negative (past).
+    Uses shift logic: works for post creation + X days forward.
 
     Args:
         start_utc: Starting datetime (timezone-aware)
-        time_window: Number of days to add (can be negative)
+        time_window: Number of days to add (positive)
 
     Returns:
         DateTime: Cutoff datetime at DAY_START_HOUR (timezone-aware)
@@ -416,14 +429,55 @@ def get_cutoff_datetime(start_utc, time_window):
         # Post tracking end: post creation + 7 days
         get_cutoff_datetime(post_created_utc, RedditScraperConfig.TRACKING_WINDOW_DAYS)
 
-        # Track existing posts: today - 7 days
-        get_cutoff_datetime(now, -RedditScraperConfig.TRACKING_WINDOW_DAYS)
+        # Comment cutoff: post creation + 7 days
+        get_cutoff_datetime(post_created_utc, 7)
     """
     shift_hours = 24 - RedditScraperConfig.DAY_START_HOUR
     start_date = (start_utc + timedelta(hours=shift_hours)).date()
     end_date = start_date + timedelta(days=time_window)
     cutoff = timezone.make_aware(
         timezone.datetime(end_date.year, end_date.month, end_date.day, RedditScraperConfig.DAY_START_HOUR)
+    )
+    return cutoff
+
+
+def get_scrape_day_start(reference_time, days_back):
+    """
+    Calculate the start of a scrape day X days back from reference time.
+
+    Returns DAY_START_HOUR (9:00 AM) on the day that is days_back before
+    the current scrape day.
+
+    Args:
+        reference_time: Current datetime (timezone-aware)
+        days_back: Number of days to go back (positive number)
+
+    Returns:
+        DateTime: Start of scrape day at DAY_START_HOUR (timezone-aware)
+
+    Examples:
+        # If now = 18 Oct 14:30, days_back = 3
+        # Current scrape day = 18 Oct (because 14:30 > 9:00)
+        # Result = 15 Oct 09:00 (3 days back from 18 Oct)
+
+        # If now = 18 Oct 08:30, days_back = 3
+        # Current scrape day = 17 Oct (because 08:30 < 9:00)
+        # Result = 14 Oct 09:00 (3 days back from 17 Oct)
+    """
+    # Determine current scrape day
+    if reference_time.hour < RedditScraperConfig.DAY_START_HOUR:
+        # Before 9:00 AM - belongs to yesterday's scrape day
+        current_scrape_day = reference_time.date() - timedelta(days=1)
+    else:
+        # At or after 9:00 AM - belongs to today's scrape day
+        current_scrape_day = reference_time.date()
+
+    # Go back days_back from current scrape day
+    target_date = current_scrape_day - timedelta(days=days_back)
+
+    # Return 9:00 AM on that day
+    cutoff = timezone.make_aware(
+        timezone.datetime(target_date.year, target_date.month, target_date.day, RedditScraperConfig.DAY_START_HOUR)
     )
     return cutoff
 

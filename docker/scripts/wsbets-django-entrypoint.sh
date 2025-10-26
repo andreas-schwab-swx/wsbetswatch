@@ -76,6 +76,33 @@ fi
 # Activate virtual environment for this script and all child processes
 source /.venv/bin/activate
 
+# Create static file directories if they don't exist
+if [ ! -d "/code/static_src" ]; then
+    echo "Creating static file structure..."
+    mkdir -p /code/static_src/scss /code/static_src/js
+    mkdir -p /code/static/css /code/static/js
+    touch /code/static_src/scss/_custom.scss
+    touch /code/static_src/scss/main.scss
+    touch /code/static_src/js/main.js
+    echo "Static directories and files created."
+fi
+
+# Setup npm dependencies if node_modules doesn't exist
+if [ ! -d "/code/node_modules" ]; then
+    echo "Installing npm dependencies..."
+    cp /tmp/package.json /code/package.json
+    cd /code
+    npm install
+    echo "npm dependencies installed."
+fi
+
+# Build static assets if they don't exist
+if [ ! -f "/code/static/css/styles.css" ] || [ ! -f "/code/static/js/bootstrap.bundle.min.js" ]; then
+    echo "Building static assets..."
+    cd /code
+    npm run build 2>/dev/null || echo "Build failed or no files to compile yet (will be created later)."
+fi
+
 # Check if file manage.py exists
 if [ ! -f "/code/manage.py" ]; then
     # manage.py does not exist, create the project django_wsbets

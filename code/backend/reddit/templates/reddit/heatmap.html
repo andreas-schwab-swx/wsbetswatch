@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - WSBetsWatCH{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-auto mb-3">
+        <div>
+            <div class="mb-2">Filter Criteria</div>
+            <div class="btn-group" role="group" aria-label="Metric filter">
+                <button type="button" class="btn btn-outline-primary{% if filter == 'posts_count' %} active{% endif %}" onclick="location.href='?filter=posts_count&days={{ days }}&color={{ color }}&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Number of distinct posts mentioning ticker">Posts per Ticker</button>
+                <button type="button" class="btn btn-outline-primary{% if filter == 'posts_comments' %} active{% endif %}" onclick="location.href='?filter=posts_comments&days={{ days }}&color={{ color }}&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Number of times ticker was mentioned in posts and comments">Mentions (Posts + Comments)</button>
+                <button type="button" class="btn btn-outline-primary{% if filter == 'score' %} active{% endif %}" onclick="location.href='?filter=score&days={{ days }}&color={{ color }}&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Sum of Reddit scores (upvotes) from all posts where ticker is mentioned">Post Score Sum</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-auto mb-3">
+        <div>
+            <div class="mb-2">Days</div>
+            <div class="btn-group flex-wrap" role="group" aria-label="Days filter">
+                <button type="button" class="btn btn-outline-primary{% if days == 7 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=7&color={{ color }}&sort={{ sort }}'">7 Days</button>
+                <button type="button" class="btn btn-outline-primary{% if days == 14 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=14&color={{ color }}&sort={{ sort }}'">14 Days</button>
+                <button type="button" class="btn btn-outline-primary{% if days == 21 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=21&color={{ color }}&sort={{ sort }}'">21 Days</button>
+                <button type="button" class="btn btn-outline-primary{% if days == 28 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=28&color={{ color }}&sort={{ sort }}'">28 Days</button>
+                <button type="button" class="btn btn-outline-primary{% if days == 44 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=44&color={{ color }}&sort={{ sort }}'">44 Days</button>
+                <button type="button" class="btn btn-outline-primary{% if days == 58 %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days=58&color={{ color }}&sort={{ sort }}'">58 Days</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-auto mb-3">
+        <div>
+            <div class="mb-2">Color Scale</div>
+            <div class="btn-group" role="group" aria-label="Color scale filter">
+                <button type="button" class="btn btn-outline-primary{% if color == 'linear' %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days={{ days }}&color=linear&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Linear/uniform color distribution across all values">Linear</button>
+                <button type="button" class="btn btn-outline-primary{% if color == 'sqrt' %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days={{ days }}&color=sqrt&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Square root scaling - emphasizes upper 50% of values">Sqrt</button>
+                <button type="button" class="btn btn-outline-primary{% if color == 'log_elastic' %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days={{ days }}&color=log_elastic&sort={{ sort }}'" data-bs-toggle="tooltip" data-bs-placement="top" title="Logarithmic scaling with elastic top range for better peak visibility">Log Elastic</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-auto mb-3">
+        <div>
+            <div class="mb-2">Sort By</div>
+            <div class="btn-group" role="group" aria-label="Sort filter">
+                <button type="button" class="btn btn-outline-primary{% if sort == 'daily_max' %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days={{ days }}&color={{ color }}&sort=daily_max'" data-bs-toggle="tooltip" data-bs-placement="top" title="Sort by maximum single-day value">Daily Max</button>
+                <button type="button" class="btn btn-outline-primary{% if sort == 'total' %} active{% endif %}" onclick="location.href='?filter={{ filter }}&days={{ days }}&color={{ color }}&sort=total'" data-bs-toggle="tooltip" data-bs-placement="top" title="Sort by sum of all values across all days">Total</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="table-responsive overflow-y-hidden">
+        <table class="table table-bordered table-sm heatmap-table">
+        <thead>
+            <tr style="min-width: 80px;">
+                <th>Date</th>
+                {% for ticker in tickers %}
+                <th>{{ ticker }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in heatmap_data %}
+            <tr>
+                <td>{{ row.date|date:"m-d" }}</td>
+                {% for value in row.values %}
+                <td class="bg-heatmap-{{ value.color }}{% if value.color >= 18 %} text-white{% endif %}">{{ value.mentions }}</td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Initialize Bootstrap tooltips
+    document.addEventListener('DOMContentLoaded', function() {
+        const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+        tooltipTriggerList.map(function (tooltipTriggerEl) {
+            return new bootstrap.Tooltip(tooltipTriggerEl);
+        });
+    });
+</script>
+{% endblock %}

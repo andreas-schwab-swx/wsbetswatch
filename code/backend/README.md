@@ -1,4 +1,4 @@
-# WSBets Backend
+# WSBETSWATCH Backend
 
 Django REST API for analyzing Reddit r/wallstreetbets discussions.
 

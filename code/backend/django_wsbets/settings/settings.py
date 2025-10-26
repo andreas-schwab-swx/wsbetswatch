@@ -51,7 +51,10 @@ ROOT_URLCONF = 'django_wsbets.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [BASE_DIR / 'reddit' / 'templates'],
+        'DIRS': [
+            BASE_DIR / 'django_wsbets' / 'templates',  # Project-wide templates
+            BASE_DIR / 'reddit' / 'templates',          # App-specific templates (legacy)
+        ],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -117,6 +120,11 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+STATICFILES_DIRS = [
+    BASE_DIR / 'static',
+]
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

@@ -1,0 +1,89 @@
+// Custom styles for Django WSBETSWATCH
+// This file contains project-specific styles that override or extend Bootstrap
+
+// Full viewport height for mobile compatibility
+html,
+body {
+  padding: 0;
+  margin: 0;
+  height: 100vh;
+  height: var(--doc-height);
+  max-height: 100vh;
+  max-height: var(--doc-height);
+}
+
+// Navbar gradient
+$navbar-gradient-start: #444447;
+$navbar-gradient-end: #000000;
+
+.navbar-gradient {
+  background: linear-gradient(180deg, $navbar-gradient-start, $navbar-gradient-end) !important;
+}
+
+// Heatmap table
+.heatmap-table td, .heatmap-table th {
+  height: 40px;
+  text-align: center;
+  vertical-align: middle;
+  min-width: 80px; // Fixed minimum width for all cells
+  padding: 0.5rem; // Add some padding
+}
+
+// Theme-dependent heatmap colors (complete Windfinder scale)
+[data-bs-theme="light"] {
+  .bg-heatmap-1 { background-color: #ffffff !important; color: #212529 !important; }
+  .bg-heatmap-2 { background-color: #e9ecef !important; color: #212529 !important; }
+  .bg-heatmap-3 { background-color: #d0e5f5 !important; color: #212529 !important; }
+  .bg-heatmap-4 { background-color: #a8d5f0 !important; color: #212529 !important; }
+  .bg-heatmap-5 { background-color: #7cc5e8 !important; color: #212529 !important; }
+  .bg-heatmap-6 { background-color: #4db5e0 !important; color: #212529 !important; }
+  .bg-heatmap-7 { background-color: #00e6f0 !important; color: #212529 !important; }
+  .bg-heatmap-8 { background-color: #25c192 !important; color: #212529 !important; }
+  .bg-heatmap-9 { background-color: #11d411 !important; color: #212529 !important; }
+  .bg-heatmap-10 { background-color: #00e600 !important; color: #212529 !important; }
+  .bg-heatmap-11 { background-color: #00fa00 !important; color: #212529 !important; }
+  .bg-heatmap-12 { background-color: #b8ff61 !important; color: #212529 !important; }
+  .bg-heatmap-13 { background-color: #fffe00 !important; color: #212529 !important; }
+  .bg-heatmap-14 { background-color: #ffe100 !important; color: #212529 !important; }
+  .bg-heatmap-15 { background-color: #ffc800 !important; color: #212529 !important; }
+  .bg-heatmap-16 { background-color: #ffaf00 !important; color: #212529 !important; }
+  .bg-heatmap-17 { background-color: #ff9600 !important; color: #212529 !important; }
+  .bg-heatmap-18 { background-color: #e67d00 !important; color: #fff !important; }
+  .bg-heatmap-19 { background-color: #e66400 !important; color: #fff !important; }
+  .bg-heatmap-20 { background-color: #dc4a1d !important; color: #fff !important; }
+  .bg-heatmap-21 { background-color: #c8321d !important; color: #fff !important; }
+  .bg-heatmap-22 { background-color: #b4191d !important; color: #fff !important; }
+  .bg-heatmap-23 { background-color: #aa001d !important; color: #fff !important; }
+  .bg-heatmap-24 { background-color: #b40032 !important; color: #fff !important; }
+  .bg-heatmap-25 { background-color: #c80064 !important; color: #fff !important; }
+  .bg-heatmap-26 { background-color: #fe0096 !important; color: #fff !important; }
+}
+
+[data-bs-theme="dark"] {
+  .bg-heatmap-1 { background-color: #0a0a1a !important; color: #adb5bd !important; }
+  .bg-heatmap-2 { background-color: #0f1535 !important; color: #adb5bd !important; }
+  .bg-heatmap-3 { background-color: #142050 !important; color: #adb5bd !important; }
+  .bg-heatmap-4 { background-color: #1a3560 !important; color: #dee2e6 !important; }
+  .bg-heatmap-5 { background-color: #205070 !important; color: #dee2e6 !important; }
+  .bg-heatmap-6 { background-color: #267a88 !important; color: #fff !important; }
+  .bg-heatmap-7 { background-color: #00e6f0 !important; color: #212529 !important; }
+  .bg-heatmap-8 { background-color: #25c192 !important; color: #212529 !important; }
+  .bg-heatmap-9 { background-color: #11d411 !important; color: #212529 !important; }
+  .bg-heatmap-10 { background-color: #00e600 !important; color: #212529 !important; }
+  .bg-heatmap-11 { background-color: #00fa00 !important; color: #212529 !important; }
+  .bg-heatmap-12 { background-color: #b8ff61 !important; color: #212529 !important; }
+  .bg-heatmap-13 { background-color: #fffe00 !important; color: #212529 !important; }
+  .bg-heatmap-14 { background-color: #ffe100 !important; color: #212529 !important; }
+  .bg-heatmap-15 { background-color: #ffc800 !important; color: #212529 !important; }
+  .bg-heatmap-16 { background-color: #ffaf00 !important; color: #212529 !important; }
+  .bg-heatmap-17 { background-color: #ff9600 !important; color: #212529 !important; }
+  .bg-heatmap-18 { background-color: #e67d00 !important; color: #fff !important; }
+  .bg-heatmap-19 { background-color: #e66400 !important; color: #fff !important; }
+  .bg-heatmap-20 { background-color: #dc4a1d !important; color: #fff !important; }
+  .bg-heatmap-21 { background-color: #c8321d !important; color: #fff !important; }
+  .bg-heatmap-22 { background-color: #b4191d !important; color: #fff !important; }
+  .bg-heatmap-23 { background-color: #aa001d !important; color: #fff !important; }
+  .bg-heatmap-24 { background-color: #b40032 !important; color: #fff !important; }
+  .bg-heatmap-25 { background-color: #c80064 !important; color: #fff !important; }
+  .bg-heatmap-26 { background-color: #fe0096 !important; color: #fff !important; }
+}

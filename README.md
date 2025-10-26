@@ -1,4 +1,4 @@
-# WSBets - Reddit WallStreetBets Analysis
+# WSBETSWATCH - Reddit WallStreetBets Analysis
 
 Social media sentiment analysis for stock trading, focused on r/wallstreetbets discussions.
 

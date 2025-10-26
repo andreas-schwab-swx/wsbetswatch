@@ -2,10 +2,77 @@
 # Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
 
 """
-Management command to process historical Reddit posts from PostQueue.
+Historical Reddit scraping command for r/wallstreetbets ticker mentions.
 
-Phase 2 of two-phase import: Processes post IDs collected by reddit_collect_post_ids.py
-and creates full post records with synthetic historical snapshots.
+This command is Phase 2 of a two-phase import process for historical data.
+Phase 1 (reddit_collect_post_ids) collects post IDs, Phase 2 processes them.
+
+WORKFLOW OVERVIEW:
+==================
+
+1. COLLECT POST IDS (Phase 1 - reddit_collect_post_ids)
+   - Fetches post IDs from multiple sources (hot, top, controversial, etc.)
+   - Filters posts older than 365 days
+   - Stores post IDs in PostQueue with minimal data
+   - Marks posts as processed=False
+
+2. PROCESS HISTORICAL POSTS (Phase 2 - THIS COMMAND)
+   - Fetches unprocessed posts from PostQueue (processed=False)
+   - For each post:
+     * Check if already in database → skip if exists
+     * Fetch full post data from Reddit API
+     * Calculate activity period based on real comment timestamps
+     * Use process_new_post() with synthetic "now" time
+   - Marks successfully processed posts as processed=True
+
+3. ACTIVITY PERIOD CALCULATION:
+   - Fetches all comments for the post (max 1000)
+   - Finds newest comment timestamp within first 1000 comments
+   - Calculates: activity_days = (newest_comment - post_created) / 86400
+   - No artificial capping at this stage (can calculate > 7 days)
+   - BUT: Comments are only saved if within TRACKING_WINDOW_DAYS (7 days)
+   - AND: Snapshots are limited to 7 days by calculate_comment_distribution()
+   - Example: Post with comments over 60 days → only first 7 days processed
+
+4. SYNTHETIC "NOW" TIME:
+   - Instead of using today's date, calculates: now = post_created + activity_days
+   - This ensures filters work correctly for historical posts
+   - Example: Post created Jan 15, activity 5 days → now = Jan 20
+   - Allows process_new_post() to create realistic synthetic snapshots
+
+5. SYNTHETIC SNAPSHOTS:
+   - process_new_post() creates snapshots based on post age
+   - Uses real comment timestamps to calculate activity distribution per day
+   - Score/comments distributed proportionally across active days
+   - Limited to TRACKING_WINDOW_DAYS (7 days) by calculate_comment_distribution()
+   - Marked with is_synthetic=True
+
+6. FILTERING:
+   - Same filters as daily scraping: MIN_SCORE per hour, MIN_COMMENTS per hour
+   - But calculated over activity period, not today
+   - Posts that don't meet thresholds are skipped
+   - TICKER_THRESHOLD still applies (minimum 2 mentions)
+
+7. DATA REFRESH:
+   - Refreshes DailyTickerAggregate materialized view after processing
+   - Ensures aggregated statistics include historical data
+   - Runs before completing scrape run
+
+TWO-PHASE BENEFITS:
+===================
+- Phase 1 is fast: Only fetches IDs, no comment processing
+- Phase 2 can be interrupted and resumed: processed=True tracking
+- Allows rate limiting: Process in batches, pause between batches
+- Historical posts from last 365 days only (filtered in Phase 1)
+
+CONFIGURATION:
+==============
+Uses RedditScraperConfig for consistency with daily scraping:
+- MIN_SCORE = 1 (score per hour threshold)
+- MIN_COMMENTS = 0.5 (comments per hour threshold)
+- TICKER_THRESHOLD = 2 (minimum ticker mentions)
+- TRACKING_WINDOW_DAYS = 7 (snapshot limit)
+- DAY_START_HOUR = 9 (9:00 AM UTC boundary)
 """
 import logging
 from datetime import datetime, timedelta
@@ -19,6 +86,7 @@ from reddit.utils.scraping import (
     initialize_subreddit_wallstreetbets,
     process_new_post,
     get_comments_data,
+    refresh_ticker_aggregates
 )
 
 logger = logging.getLogger('reddit')
@@ -139,6 +207,11 @@ class Command(BaseCommand):
         logger.info(f'Processed: {processed_count} posts')
         logger.info(f'Skipped: {skipped_count} posts (already in DB or filtered out)')
         logger.info('=' * 135)
+
+        # Refresh materialized view before completing scrape run
+        logger.info('Refreshing daily ticker aggregate view...')
+        refresh_ticker_aggregates()
+        logger.info('Daily ticker aggregate view refreshed')
 
         # Complete scrape run
         complete_scrape_run(scrape_run, processed_count, 0, 'completed')

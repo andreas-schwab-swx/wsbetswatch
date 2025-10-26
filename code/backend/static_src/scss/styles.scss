@@ -1,0 +1,14 @@
+// Import Bootstrap variables first
+@import "variables";
+
+// Import Bootstrap
+@import "../../node_modules/bootstrap/scss/bootstrap";
+
+// Import Fira Sans font
+@import "fira";
+
+// Import FontAwesome
+@import "font-awesome";
+
+// Import custom styles
+@import "custom";

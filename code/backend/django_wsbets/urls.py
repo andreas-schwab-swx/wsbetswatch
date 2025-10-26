@@ -16,21 +16,8 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
-from django.http import HttpResponse
 from reddit.admin import database_stats_view
-
-
-def home_view(request):
-    """
-    Simple home view.
-
-    Args:
-        request: HTTP request object
-
-    Returns:
-        HTTP response with simple text
-    """
-    return HttpResponse("WSBetsWatCH")
+from reddit.views import heatmap_view
 
 
 # Add custom admin URLs
@@ -39,7 +26,7 @@ admin_patterns = [
 ]
 
 urlpatterns = [
-    path('', home_view, name='home'),
+    path('', heatmap_view, name='home'),
     path('admin/', include(admin_patterns)),
     path('admin/', admin.site.urls),
 ]
