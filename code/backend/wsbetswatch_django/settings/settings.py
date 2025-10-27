@@ -1,5 +1,5 @@
 """
-Django settings for django_wsbets project.
+Django settings for wsbetswatch_django project.
 
 Base settings shared across all environments.
 """
@@ -46,14 +46,14 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'django_wsbets.urls'
+ROOT_URLCONF = 'wsbetswatch_django.urls'
 
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
         'DIRS': [
-            BASE_DIR / 'django_wsbets' / 'templates',  # Project-wide templates
-            BASE_DIR / 'reddit' / 'templates',          # App-specific templates (legacy)
+            BASE_DIR / 'wsbetswatch_django' / 'templates',  # Project-wide templates
+            BASE_DIR / 'reddit' / 'templates',               # App-specific templates (legacy)
         ],
         'APP_DIRS': True,
         'OPTIONS': {
@@ -67,7 +67,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'django_wsbets.wsgi.application'
+WSGI_APPLICATION = 'wsbetswatch_django.wsgi.application'
 
 
 # Database

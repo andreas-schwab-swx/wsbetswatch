@@ -60,7 +60,7 @@ This project analyzes Reddit discussions from r/wallstreetbets to extract tradin
 
 ### Technology Stack
 - **Backend**: Django 5.2.7 with Django REST Framework
-- **Database**: PostgreSQL 18 (wsbetsdb)
+- **Database**: PostgreSQL 18 (wsbetswatchdb)
 - **Web Server**: NGINX with SSL (mkcert)
 - **Container**: Docker Compose development environment
 - **Admin Tools**: pgAdmin 4
@@ -77,37 +77,37 @@ This project analyzes Reddit discussions from r/wallstreetbets to extract tradin
 ### Project Structure
 ```
 /workspace/
-├── code/backend/          # Django application code
-│   ├── django_wsbets/     # Django project settings
-│   ├── manage.py          # Django management script
-│   └── .venv -> /.venv    # Symlink to venv
-├── docker/                # Docker configuration
-│   ├── compose.yml        # Docker Compose setup
-│   ├── config/            # Service configurations
-│   └── scripts/           # Entrypoint scripts
-├── data/containers/       # Persistent data volumes
-└── .devcontainer/         # VS Code DevContainer config
+├── code/backend/              # Django application code
+│   ├── wsbetswatch_django/    # Django project settings
+│   ├── manage.py              # Django management script
+│   └── .venv -> /.venv        # Symlink to venv
+├── docker/                    # Docker configuration
+│   ├── compose.yml            # Docker Compose setup
+│   ├── config/                # Service configurations
+│   └── scripts/               # Entrypoint scripts
+├── data/containers/           # Persistent data volumes
+└── .devcontainer/             # VS Code DevContainer config
 ```
 
 ### Services (Docker Compose)
-- **wsbets-django**: Django application (port 8000)
-- **wsbets-postgres**: PostgreSQL database (port 5432)
-- **wsbets-nginx**: Reverse proxy with SSL (ports 80, 443)
-- **wsbets-pgadmin**: Database admin interface (port 5050)
-- **wsbets-mkcert**: SSL certificate generation
+- **wsbetswatch-django**: Django application (port 8000)
+- **wsbetswatch-postgres**: PostgreSQL database (port 5432)
+- **wsbetswatch-nginx**: Reverse proxy with SSL (ports 80, 443)
+- **wsbetswatch-pgadmin**: Database admin interface (port 5050)
+- **wsbetswatch-mkcert**: SSL certificate generation
 
 ### Key Configuration
-- Django allowed hosts: `localhost`, `wsbets-django.local`
+- Django allowed hosts: `localhost`, `wsbetswatch-django.local`
 - Timezone: Europe/Vienna
 - Database: PostgreSQL with user `postgres`
-- Python dependencies: See `/docker/config/wsbets-django-requirements.txt`
+- Python dependencies: See `/docker/config/wsbetswatch-django-requirements.txt`
 - Environment variables (container): `/host-mounts/.env`
-- Environment variables (host): `/data/containers/wsbets-django/host-mounts/.env`
+- Environment variables (host): `/data/containers/wsbetswatch-django/host-mounts/.env`
 
 ### Environment Variables
 Configuration via `.env` file:
 - **Container path**: `/host-mounts/.env`
-- **Host path**: `/data/containers/wsbets-django/host-mounts/.env`
+- **Host path**: `/data/containers/wsbetswatch-django/host-mounts/.env`
 - **Reddit API**: `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT`
 - **Reddit Auth**: `REDDIT_USERNAME`, `REDDIT_PASSWORD` (optional)
 - **Django**: `DEBUG`, `SECRET_KEY`

@@ -38,7 +38,7 @@ RUN apk add --no-cache nss-tools ca-certificates bash nano
 COPY --from=builder /app/mkcert /usr/local/bin/mkcert
 
 # Copy, chmod and set rights for generate-certs.sh
-COPY ./scripts/wsbets-mkcert-entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY ./scripts/wsbetswatch-mkcert-entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 # Create the directory for certificates

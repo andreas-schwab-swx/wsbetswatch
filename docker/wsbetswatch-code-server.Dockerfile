@@ -92,7 +92,7 @@ RUN printf '%s\n' \
 RUN usermod -s /bin/zsh ${USERNAME}
 
 # Copy entrypoint script
-COPY ./scripts/wsbets-code-server-entrypoint.sh /entrypoint.sh
+COPY ./scripts/wsbetswatch-code-server-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && \
     chown $USERNAME:$USER_GID /entrypoint.sh
 

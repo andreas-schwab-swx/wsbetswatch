@@ -1,7 +1,7 @@
 {
-  "name": "django-wsbets",
+  "name": "wsbetswatch-django",
   "version": "1.0.0",
-  "description": "Django WSBets - Frontend assets and development tools",
+  "description": "Django WSBETSWATCH - Frontend assets and development tools",
   "scripts": {
     "build": "sass --no-source-map --style compressed static_src/scss:static/css",
     "watch": "sass --watch static_src/scss:static/css",

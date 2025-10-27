@@ -1,5 +1,5 @@
 """
-Production settings for django_wsbets project.
+Production settings for wsbetswatch_django project.
 
 These settings are optimized for production deployment.
 """

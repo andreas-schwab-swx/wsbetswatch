@@ -56,35 +56,35 @@ This project analyzes Reddit discussions from r/wallstreetbets to identify stock
 
 ```
 /workspace/
-├── code/backend/              # Django application
-│   ├── django_wsbets/         # Project settings
-│   ├── stocks/                # Stock ticker management
-│   ├── reddit/                # Reddit scraping
-│   ├── analysis/              # Analysis engine
+├── code/backend/                  # Django application
+│   ├── wsbetswatch_django/        # Project settings
+│   ├── stocks/                    # Stock ticker management
+│   ├── reddit/                    # Reddit scraping
+│   ├── analysis/                  # Analysis engine
 │   ├── manage.py
 │   └── .venv -> /.venv
-├── docker/                    # Docker configuration
-│   ├── compose.yml            # Docker Compose setup
-│   ├── config/                # Service configurations
-│   │   ├── wsbets-django-requirements.txt
-│   │   └── wsbets-nginx-default.conf
-│   ├── scripts/               # Entrypoint scripts
+├── docker/                        # Docker configuration
+│   ├── compose.yml                # Docker Compose setup
+│   ├── config/                    # Service configurations
+│   │   ├── wsbetswatch-django-requirements.txt
+│   │   └── wsbetswatch-nginx-default.conf
+│   ├── scripts/                   # Entrypoint scripts
 │   └── *.Dockerfile
-├── data/containers/           # Persistent data volumes
-│   ├── wsbets-django/
-│   ├── wsbets-postgres/
-│   ├── wsbets-pgadmin/
-│   └── wsbets-nginx/
-└── .devcontainer/             # VS Code DevContainer config
+├── data/containers/               # Persistent data volumes
+│   ├── wsbetswatch-django/
+│   ├── wsbetswatch-postgres/
+│   ├── wsbetswatch-pgadmin/
+│   └── wsbetswatch-nginx/
+└── .devcontainer/                 # VS Code DevContainer config
 ```
 
 ## Docker Services
 
-- **wsbets-django**: Django application (port 8000)
-- **wsbets-postgres**: PostgreSQL database (port 5432)
-- **wsbets-nginx**: Reverse proxy with SSL (ports 80, 443)
-- **wsbets-pgadmin**: Database admin interface (port 5050)
-- **wsbets-mkcert**: SSL certificate generation
+- **wsbetswatch-django**: Django application (port 8000)
+- **wsbetswatch-postgres**: PostgreSQL database (port 5432)
+- **wsbetswatch-nginx**: Reverse proxy with SSL (ports 80, 443)
+- **wsbetswatch-pgadmin**: Database admin interface (port 5050)
+- **wsbetswatch-mkcert**: SSL certificate generation
 
 ## Development Workflow
 
@@ -133,7 +133,7 @@ This project analyzes Reddit discussions from r/wallstreetbets to identify stock
 ### Database Access
 
 - **PostgreSQL**: `localhost:5432`
-  - Database: `wsbetsdb`
+  - Database: `wsbetswatchdb`
   - User: `postgres`
   - Password: `password123`
 
@@ -160,7 +160,7 @@ python manage.py runserver 0.0.0.0:8000
 ## Configuration
 
 - **Timezone**: Europe/Vienna
-- **Allowed Hosts**: `localhost`, `wsbets-django.local`
+- **Allowed Hosts**: `localhost`, `wsbetswatch-django.local`
 - **Virtual Environment**: `/.venv` (symlinked to `/code/.venv`)
 
 ## Important Notes

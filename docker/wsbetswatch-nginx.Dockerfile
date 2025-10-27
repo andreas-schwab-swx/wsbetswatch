@@ -20,10 +20,10 @@ RUN rm /etc/nginx/conf.d/default.conf
 RUN touch /etc/nginx/conf.d/default.conf
 
 # Copy NGINX configuration file to tmp directory
-COPY ./config/wsbets-nginx-default.conf /tmp/default.conf
+COPY ./config/wsbetswatch-nginx-default.conf /tmp/default.conf
 
 # Copy and set entrypoint script
-COPY ./scripts/wsbets-nginx-entrypoint.sh /entrypoint.sh
+COPY ./scripts/wsbetswatch-nginx-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 ENTRYPOINT ["/entrypoint.sh"]

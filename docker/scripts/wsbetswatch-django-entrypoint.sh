@@ -105,13 +105,13 @@ fi
 
 # Check if file manage.py exists
 if [ ! -f "/code/manage.py" ]; then
-    # manage.py does not exist, create the project django_wsbets
-    echo "Creating Django project django_wsbets..."
+    # manage.py does not exist, create the project wsbetswatch_django
+    echo "Creating Django project wsbetswatch_django..."
     cd /code
-    /code/.venv/bin/django-admin startproject django_wsbets .
+    /code/.venv/bin/django-admin startproject wsbetswatch_django .
 
     # Add django-extensions to INSTALLED_APPS for runserver_plus, only if it is not already there
-    SETTINGS_FILE="/code/django_wsbets/settings.py"
+    SETTINGS_FILE="/code/wsbetswatch_django/settings.py"
 
     # Only patch if django_extensions is not already in INSTALLED_APPS
     if ! grep -q "'django_extensions'" "$SETTINGS_FILE"; then

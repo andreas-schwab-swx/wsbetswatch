@@ -3,18 +3,13 @@
 {
     "name": "Existing Docker Compose (Extend)",
     "dockerComposeFile": "../docker/compose.yml",
-    "service": "wsbets-django",
+    "service": "wsbetswatch-django",
     "workspaceFolder": "/workspace",
     "shutdownAction": "none",
 
     // ensure the devcontainer joins the same Docker network as Ollama
-    "runServices": ["wsbets-django", "wsbets-ollama"],
+    "runServices": ["wsbetswatch-django"],
     "overrideCommand": false,
-
-    // Environment variables visible inside the dev container
-    "containerEnv": {
-        "OLLAMA_API_BASE": "http://wsbets-ollama:11434"
-    },
 
     // Ensure zsh is the default shell
     // "postCreateCommand": "sudo chsh -s /bin/zsh $(whoami)",

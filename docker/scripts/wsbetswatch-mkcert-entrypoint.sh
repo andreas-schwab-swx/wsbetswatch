@@ -11,8 +11,8 @@ set -e
 
 # Define certificate directory and files
 CERT_DIR="/certs"
-CERT_FILE="${CERT_DIR}/wsbets-django.pem"
-KEY_FILE="${CERT_DIR}/wsbets-django-key.pem"
+CERT_FILE="${CERT_DIR}/wsbetswatch-django.pem"
+KEY_FILE="${CERT_DIR}/wsbetswatch-django-key.pem"
 
 # Create certificate directory if it doesn't exist
 mkdir -p ${CERT_DIR}
@@ -37,9 +37,9 @@ else
         # ipv6
          ::1 \
          # Hostnames in /etc/hosts
-         wsbets-django.local \
-         pgadmin.wsbets-django.local \
-         code-server.wsbets-django.local
+         wsbetswatch-django.local \
+         pgadmin.wsbetswatch-django.local \
+         code-server.wsbetswatch-django.local
 
     echo "Certificates generated successfully."
 

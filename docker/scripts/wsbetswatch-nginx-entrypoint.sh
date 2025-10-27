@@ -15,7 +15,7 @@ max_attempts=30
 attempt=0
 
 while [ $attempt -lt $max_attempts ]; do
-    if [ -f "/etc/nginx/certs/wsbets-django.pem" ] && [ -f "/etc/nginx/certs/wsbets-django-key.pem" ]; then
+    if [ -f "/etc/nginx/certs/wsbetswatch-django.pem" ] && [ -f "/etc/nginx/certs/wsbetswatch-django-key.pem" ]; then
         echo "SSL certificates found!"
         break
     fi
