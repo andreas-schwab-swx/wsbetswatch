@@ -15,7 +15,7 @@ from reddit.models import (
     TickerMentionSnapshot,
     ScrapeRun,
     PostQueue,
-    DailyTickerAggregate,
+    HourlyTickerAggregate,
 )
 from stocks.models import Stock
 
@@ -90,7 +90,7 @@ class Command(BaseCommand):
         # Refresh materialized view (will be empty now)
         logger.info('Refreshing materialized view...')
         try:
-            DailyTickerAggregate.refresh()
+            HourlyTickerAggregate.refresh()
             logger.info('Materialized view refreshed')
         except Exception as e:
             logger.warning(f'Could not refresh materialized view (might be empty): {e}')

@@ -13,35 +13,44 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from django.conf import settings
 from django.utils import timezone
-from reddit.models import ScrapeRun, RedditPost, PostSnapshot, DailyTickerAggregate
+from reddit.models import ScrapeRun, RedditPost, PostSnapshot, HourlyTickerAggregate
 from reddit.config import RedditScraperConfig
 from reddit.utils.ticker import get_post_ticker_mentions
 from reddit.utils.save_models import save_post, save_comments, save_post_snapshot, save_ticker_mention_snapshot
-from reddit.utils.scraping_virtual import create_virtual_post_snapshots, create_virtual_ticker_mention_snapshot, calculate_comment_distribution, create_virtual_post_snapshots_incremental, create_virtual_ticker_mention_snapshot_incremental
+from reddit.utils.scraping_virtual import create_post_snapshots, create_ticker_mention_snapshots, calculate_comment_distribution, create_post_snapshots_incremental, create_ticker_mention_snapshots_incremental
 
 logger = logging.getLogger('reddit')
 
 
-def create_scrape_run(time_window_days, min_score):
+def create_scrape_run():
     """
-    Create a new scrape run record.
+    Create a new scrape run record with current configuration.
 
-    Args:
-        time_window_days: Number of days to look back for posts
-        min_score: Minimum post score threshold
+    Captures configuration parameters from RedditScraperConfig
+    as a snapshot for historical reference.
 
     Returns:
         ScrapeRun: New scrape run instance
     """
+    from reddit.config import RedditScraperConfig
 
     # Generate run ID: YYMMDD-HHMMSS
     now = timezone.now()
     run_id = now.strftime('%y%m%d-%H%M%S')
 
+    # Capture current configuration
+    config = {
+        'time_window_hours': RedditScraperConfig.TIME_WINDOW_HOURS,
+        'tracking_window_hours': RedditScraperConfig.TRACKING_WINDOW_HOURS,
+        'smoothing_window_hours': RedditScraperConfig.SMOOTHING_WINDOW_HOURS,
+        'min_score': RedditScraperConfig.MIN_SCORE,
+        'min_comments': RedditScraperConfig.MIN_COMMENTS,
+        'ticker_threshold': RedditScraperConfig.TICKER_THRESHOLD,
+    }
+
     scrape_run = ScrapeRun.objects.create(
         run_id=run_id,
-        time_window_days=time_window_days,
-        min_score=min_score,
+        config=config,
         status='running'
     )
     logger.info(f'Created scrape run: {run_id}')
@@ -118,15 +127,18 @@ def process_new_post(praw_post, now, scrape_run):
     Returns:
         bool: True if post was processed and saved, False if filtered out
     """
+    # Check if post already exists (existing posts are handled elsewhere)
+    existing_post = RedditPost.objects.filter(reddit_id=praw_post.id).first()
+    if existing_post:
+        # Existing post - skip here, will be handled by track_existing_posts()
+        return False
+
     post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
 
-    # Calculate post age in days with decimal precision
-    post_age_days = get_post_age(post_time, now)
-
-    # Get age of post in hours
+    # Calculate post age in hours
     post_age_hours = (now - post_time).total_seconds() / 3600
 
-    # Skip posts with less than 1 score per hour
+    # Skip posts with less than MIN_SCORE per hour
     if praw_post.score < post_age_hours * RedditScraperConfig.MIN_SCORE:
         return False
 
@@ -162,7 +174,7 @@ def process_new_post(praw_post, now, scrape_run):
         f'{"Y" if praw_post.stickied else "N":>6} '
         f'{"Y" if praw_post.locked else "N":>6} '
         f'{distinguished_str:>11} '
-        f'{post_age_days:>5.2f} '
+        f'{post_age_hours:>5.1f}h '
         f'{praw_post.score:>8} '
         f'{praw_post.num_comments:>7} '
         f'{praw_post.num_crossposts:>7} '
@@ -170,39 +182,28 @@ def process_new_post(praw_post, now, scrape_run):
         f'{ticker_count:>8} | {ticker_detail}'
     )
 
-    # Check if post already exists (existing posts are handled elsewhere)
-    existing_post = RedditPost.objects.filter(reddit_id=praw_post.id).first()
-    if existing_post:
-        # Existing post - skip here, will be handled by update logic
-        return False
-
     # Save new post to database
     reddit_post = save_post(praw_post, scrape_run)
 
     # Save comments to database
     save_comments(comments_data, reddit_post, scrape_run)
 
-    # Create snapshots based on post age
-    if post_age_days > 1:
-        # Multiple days - create synthetic snapshots
-        create_virtual_post_snapshots(praw_post, reddit_post, now, comments_data, scrape_run)
-        create_virtual_ticker_mention_snapshot(reddit_post, ticker_post_mentions, ticker_comments_mentions, now, comments_data, scrape_run)
-    else:
-        # Single day - create one real snapshot
-        save_post_snapshot(scrape_run, reddit_post, praw_post, now)
-        save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, now)
+    # Create snapshots using virtual snapshot logic
+    # This properly distributes metrics based on comment timestamps for completed hours only
+    create_post_snapshots(scrape_run, reddit_post, now, praw_post, comments_data)
+    create_ticker_mention_snapshots(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, comments_data)
 
     return True
 
 
 def process_existing_post(reddit_post, praw_post, now, scrape_run):
     """
-    Process an existing Reddit post: check if snapshot for today exists and create if needed.
+    Process an existing Reddit post: check if snapshot for current hour exists and create if needed.
 
     Three scenarios:
-    1. Had snapshot yesterday AND today: Create new snapshot (continuous tracking)
-    2. Had NO snapshot yesterday BUT meets criteria today: Create new snapshot (resumed tracking)
-    3. Does NOT meet criteria today: Skip (no snapshot created)
+    1. Had snapshot last hour AND this hour: Create new snapshot (continuous tracking)
+    2. Had NO snapshot recently BUT meets criteria now: Create new snapshot (resumed tracking)
+    3. Does NOT meet criteria: Skip (no snapshot created)
 
     Args:
         reddit_post: RedditPost instance from database
@@ -213,51 +214,68 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
     Returns:
         bool: True if snapshot was created, False if skipped
     """
-    # Calculate scrape day (9:00 AM boundary)
-    # Before 9:00 AM → yesterday's scrape day
-    # At/after 9:00 AM → today's scrape day
-    if now.hour < RedditScraperConfig.DAY_START_HOUR:
-        scrape_day = (now - timedelta(days=1)).date()
-    else:
-        scrape_day = now.date()
+    # Current hour (rounded down to full hour)
+    current_hour = now.replace(minute=0, second=0, microsecond=0)
 
-    # Check if snapshot for today already exists
+    # Check if snapshot for current hour already exists
     existing_snapshot = PostSnapshot.objects.filter(
         post=reddit_post,
-        snapshot_date=scrape_day
+        snapshot_datetime=current_hour
     ).first()
 
     if existing_snapshot:
-        # Snapshot already exists for today - skip
+        # Snapshot already exists for this hour - skip
         return False
 
     # Get last snapshot to calculate time delta
     last_snapshot = PostSnapshot.objects.filter(
         post=reddit_post
-    ).order_by('-snapshot_date').first()
+    ).order_by('-snapshot_datetime').first()
 
     if not last_snapshot:
         # ERROR: Existing post should have at least one snapshot
         logger.error(f'Post {reddit_post.reddit_id} has no snapshots - skipping')
         return False
 
-    # Calculate time delta since last snapshot
-    snapshot_delta_days = (scrape_day - last_snapshot.snapshot_date).days
-
-    # Calculate hours since last snapshot
-    snapshot_delta_hours = snapshot_delta_days * 24
+    # Calculate time delta since last snapshot (in hours)
+    snapshot_delta_hours = int((current_hour - last_snapshot.snapshot_datetime).total_seconds() / 3600)
 
     # Calculate delta values (difference since last snapshot)
     delta_score = int(praw_post.score - last_snapshot.score)
     delta_comments = int(praw_post.num_comments - last_snapshot.comments_count)
 
-    # Skip posts with less than MIN_SCORE per hour since last snapshot
-    if delta_score < snapshot_delta_hours * RedditScraperConfig.MIN_SCORE:
-        return False
+    # Check if activity since last snapshot meets threshold
+    activity_sufficient = (
+        delta_score >= snapshot_delta_hours * RedditScraperConfig.MIN_SCORE and
+        delta_comments >= snapshot_delta_hours * RedditScraperConfig.MIN_COMMENTS
+    )
 
-    # Skip posts with less than MIN_COMMENTS per hour since last snapshot
-    if delta_comments < snapshot_delta_hours * RedditScraperConfig.MIN_COMMENTS:
-        return False
+    # If not sufficient, try smoothing window as fallback
+    if not activity_sufficient:
+        # Calculate post age and smoothing window
+        post_age_hours = (current_hour - reddit_post.created_utc).total_seconds() / 3600
+        smoothing_hours = min(RedditScraperConfig.SMOOTHING_WINDOW_HOURS, post_age_hours)
+
+        # Get snapshot from smoothing window start
+        smoothing_start = current_hour - timedelta(hours=smoothing_hours)
+        smoothing_snapshot = PostSnapshot.objects.filter(
+            post=reddit_post,
+            snapshot_datetime__gte=smoothing_start
+        ).order_by('snapshot_datetime').first()
+
+        if smoothing_snapshot:
+            # Recalculate activity over smoothing window
+            smoothing_delta_hours = (current_hour - smoothing_snapshot.snapshot_datetime).total_seconds() / 3600
+            smoothing_delta_score = int(praw_post.score - smoothing_snapshot.score)
+            smoothing_delta_comments = int(praw_post.num_comments - smoothing_snapshot.comments_count)
+
+            # Check smoothing window threshold
+            if (smoothing_delta_score < smoothing_delta_hours * RedditScraperConfig.MIN_SCORE or
+                smoothing_delta_comments < smoothing_delta_hours * RedditScraperConfig.MIN_COMMENTS):
+                return False
+        else:
+            # No snapshot in smoothing window - skip post
+            return False
 
     # Get post text and comments for ticker analysis
     post_text = f"{praw_post.title} {praw_post.selftext}"
@@ -278,44 +296,37 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
     # Save new comments to database (only new ones, duplicates are skipped by reddit_id)
     save_comments(comments_data, reddit_post, scrape_run)
 
-    # Create snapshots based on snapshot_delta_days
-    distribution = None
-    ignored_comments = 0
-    post_snapshots_count = 0
-    ticker_mention_snapshot_count = 0
+    # Create snapshots using incremental virtual snapshot logic
+    # This properly distributes metrics based on comment timestamps for completed hours only
+    post_snapshots_count, distribution, ignored_comments = create_post_snapshots_incremental(
+        scrape_run,
+        reddit_post,
+        last_snapshot.snapshot_datetime,
+        current_hour,
+        praw_post,
+        comments_data
+    )
 
-    if snapshot_delta_days > 1:
-        # Multiple days - create synthetic snapshots for missing days
-        post_snapshots_count, distribution, ignored_comments = create_virtual_post_snapshots_incremental(
-            praw_post,
-            reddit_post,
-            last_snapshot.snapshot_date,
-            scrape_day,
-            comments_data,
-            scrape_run
-        )
+    # Create ticker mention snapshots
+    ticker_mention_snapshot_count = create_ticker_mention_snapshots_incremental(
+        scrape_run,
+        reddit_post,
+        last_snapshot.snapshot_datetime,
+        current_hour,
+        ticker_post_mentions,
+        ticker_comments_mentions,
+        comments_data
+    )
 
-        # Create ticker mention snapshots
-        ticker_mention_snapshot_count = create_virtual_ticker_mention_snapshot_incremental(
-            reddit_post,
-            ticker_post_mentions,
-            ticker_comments_mentions,
-            last_snapshot.snapshot_date,
-            scrape_day,
-            comments_data,
-            scrape_run
-        )
-    else:
-        # Single day - create one real snapshot
-        save_post_snapshot(scrape_run, reddit_post, praw_post, now)
-        save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, now)
-        post_snapshots_count = 1
-        ticker_mention_snapshot_count = 1
+    # Skip if no snapshots were created (no activity in completed hours)
+    if post_snapshots_count == 0:
+        logger.debug(f'Post {reddit_post.reddit_id} has {snapshot_delta_hours}h delta but no snapshots created')
+        return False
 
     # Log post processing
     log_msg = (
         f'{title_short:<50} '
-        f'{snapshot_delta_days:>10} '
+        f'{snapshot_delta_hours:>10}h '
         f'{post_snapshots_count:>3}/{ticker_mention_snapshot_count:<3} '
         f'{praw_post.score:>10}/{delta_score:<10} '
         f'{praw_post.num_comments:>10}/{delta_comments:<10}'
@@ -326,7 +337,6 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         log_msg += f' | Dist: [{distribution_str}] Ignored: {ignored_comments}'
 
     logger.info(log_msg)
-    logger.info(f'Created snapshot for existing post {reddit_post.reddit_id} on {scrape_day}')
     return True
 
 
@@ -376,110 +386,19 @@ def get_comments_data(praw_post):
 
 def refresh_ticker_aggregates():
     """
-    Refresh the materialized view for daily ticker aggregates.
+    Refresh the materialized view for hourly ticker aggregates.
 
     This updates the aggregated statistics after scraping is complete.
+    The view contains hourly snapshot data for fast querying.
     """
 
     try:
-        DailyTickerAggregate.refresh()
-        logger.info('Refreshed daily ticker aggregate view')
+        HourlyTickerAggregate.refresh()
+        logger.info('Refreshed hourly ticker aggregate view')
     except Exception as e:
-        logger.error(f'Failed to refresh daily ticker aggregates: {e}')
+        logger.error(f'Failed to refresh hourly ticker aggregates: {e}')
 
 
-def get_post_age(post_created_utc, reference_time=None):
-    """
-    Calculate post age in days with decimal precision.
-
-    Args:
-        post_created_utc: DateTime when post was created (timezone-aware)
-        reference_time: DateTime to compare against (default: now)
-
-    Returns:
-        float: Post age in days (rounded to 2 decimals)
-    """
-    if reference_time is None:
-        reference_time = timezone.now()
-
-    # Calculate total hours between post creation and reference time
-    total_hours = (reference_time - post_created_utc).total_seconds() / 3600
-
-    # Convert to days with 2 decimal precision
-    total_days = total_hours / 24.0
-
-    return round(total_days, 2)
-
-
-def get_cutoff_datetime(start_utc, time_window):
-    """
-    Calculate cutoff datetime aligned to DAY_START_HOUR boundary.
-
-    Calculates start_utc + time_window days, aligned to DAY_START_HOUR (9:00 AM).
-    Uses shift logic: works for post creation + X days forward.
-
-    Args:
-        start_utc: Starting datetime (timezone-aware)
-        time_window: Number of days to add (positive)
-
-    Returns:
-        DateTime: Cutoff datetime at DAY_START_HOUR (timezone-aware)
-
-    Examples:
-        # Post tracking end: post creation + 7 days
-        get_cutoff_datetime(post_created_utc, RedditScraperConfig.TRACKING_WINDOW_DAYS)
-
-        # Comment cutoff: post creation + 7 days
-        get_cutoff_datetime(post_created_utc, 7)
-    """
-    shift_hours = 24 - RedditScraperConfig.DAY_START_HOUR
-    start_date = (start_utc + timedelta(hours=shift_hours)).date()
-    end_date = start_date + timedelta(days=time_window)
-    cutoff = timezone.make_aware(
-        timezone.datetime(end_date.year, end_date.month, end_date.day, RedditScraperConfig.DAY_START_HOUR)
-    )
-    return cutoff
-
-
-def get_scrape_day_start(reference_time, days_back):
-    """
-    Calculate the start of a scrape day X days back from reference time.
-
-    Returns DAY_START_HOUR (9:00 AM) on the day that is days_back before
-    the current scrape day.
-
-    Args:
-        reference_time: Current datetime (timezone-aware)
-        days_back: Number of days to go back (positive number)
-
-    Returns:
-        DateTime: Start of scrape day at DAY_START_HOUR (timezone-aware)
-
-    Examples:
-        # If now = 18 Oct 14:30, days_back = 3
-        # Current scrape day = 18 Oct (because 14:30 > 9:00)
-        # Result = 15 Oct 09:00 (3 days back from 18 Oct)
-
-        # If now = 18 Oct 08:30, days_back = 3
-        # Current scrape day = 17 Oct (because 08:30 < 9:00)
-        # Result = 14 Oct 09:00 (3 days back from 17 Oct)
-    """
-    # Determine current scrape day
-    if reference_time.hour < RedditScraperConfig.DAY_START_HOUR:
-        # Before 9:00 AM - belongs to yesterday's scrape day
-        current_scrape_day = reference_time.date() - timedelta(days=1)
-    else:
-        # At or after 9:00 AM - belongs to today's scrape day
-        current_scrape_day = reference_time.date()
-
-    # Go back days_back from current scrape day
-    target_date = current_scrape_day - timedelta(days=days_back)
-
-    # Return 9:00 AM on that day
-    cutoff = timezone.make_aware(
-        timezone.datetime(target_date.year, target_date.month, target_date.day, RedditScraperConfig.DAY_START_HOUR)
-    )
-    return cutoff
 
 
 def remove_emojis(text):

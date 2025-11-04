@@ -7,7 +7,7 @@ Database persistence functions for Reddit models.
 Provides functions to save Reddit posts, comments, and snapshots to the database.
 """
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from reddit.models import RedditPost, RedditComment, PostSnapshot, TickerMentionSnapshot
 
@@ -52,7 +52,7 @@ def save_post(praw_post, scrape_run):
 
 def save_comments(comments_data, reddit_post, scrape_run):
     """
-    Save comments to database (only within TRACKING_WINDOW_DAYS from post creation).
+    Save comments to database (only within TRACKING_WINDOW_HOURS from post creation).
 
     Args:
         comments_data: List of comment dictionaries from get_comments_data()
@@ -62,11 +62,10 @@ def save_comments(comments_data, reddit_post, scrape_run):
     Returns:
         int: Number of comments saved
     """
-    from reddit.utils.scraping import get_cutoff_datetime
     from reddit.config import RedditScraperConfig
 
-    # Calculate cutoff: TRACKING_WINDOW_DAYS after post, ending at 9:00 AM
-    cutoff = get_cutoff_datetime(reddit_post.created_utc, RedditScraperConfig.TRACKING_WINDOW_DAYS)
+    # Calculate cutoff: TRACKING_WINDOW_HOURS after post creation
+    cutoff = reddit_post.created_utc + timedelta(hours=RedditScraperConfig.TRACKING_WINDOW_HOURS)
 
     comments_saved = 0
     for comment_data in comments_data:
@@ -91,27 +90,28 @@ def save_comments(comments_data, reddit_post, scrape_run):
     return comments_saved
 
 
-def save_post_snapshot(scrape_run, reddit_post, praw_post, snapshot_time, is_synthetic=False):
+def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=False):
     """
     Save a single PostSnapshot to database.
 
     Args:
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
+        now: DateTime for this snapshot (will be rounded to full hour)
         praw_post: Reddit post object from PRAW
-        snapshot_time: DateTime for this snapshot
         is_synthetic: Whether this is a synthetic snapshot (default: False)
 
     Returns:
         PostSnapshot: Saved snapshot instance
     """
-    snapshot_date = snapshot_time.date()
+    # Round to full hour
+    snapshot_datetime = now.replace(minute=0, second=0, microsecond=0)
 
     # Get previous snapshot for delta calculation
     previous_snapshot = PostSnapshot.objects.filter(
         post=reddit_post,
-        snapshot_date__lt=snapshot_date
-    ).order_by('-snapshot_date').first()
+        snapshot_datetime__lt=snapshot_datetime
+    ).order_by('-snapshot_datetime').first()
 
     # Calculate deltas
     if previous_snapshot:
@@ -128,7 +128,7 @@ def save_post_snapshot(scrape_run, reddit_post, praw_post, snapshot_time, is_syn
 
     snapshot, created = PostSnapshot.objects.update_or_create(
         post=reddit_post,
-        snapshot_date=snapshot_date,
+        snapshot_datetime=snapshot_datetime,
         defaults={
             'scrape_run': scrape_run,
             'score': praw_post.score,
@@ -143,11 +143,11 @@ def save_post_snapshot(scrape_run, reddit_post, praw_post, snapshot_time, is_syn
         }
     )
 
-    logger.debug(f'{"Created" if created else "Updated"} snapshot for post {reddit_post.reddit_id} on {snapshot_date}')
+    logger.debug(f'{"Created" if created else "Updated"} snapshot for post {reddit_post.reddit_id} at {snapshot_datetime}')
     return snapshot
 
 
-def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, ticker_comments_mentions, snapshot_time, is_synthetic=False):
+def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, is_synthetic=False):
     """
     Save TickerMentionSnapshot entries to database for all mentioned tickers.
 
@@ -157,9 +157,9 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, 
     Args:
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
+        now: DateTime for this snapshot (will be rounded to full hour)
         ticker_post_mentions: Dict of {ticker_symbol: count} for post mentions
         ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions
-        snapshot_time: DateTime for this snapshot
         is_synthetic: Whether this is a synthetic snapshot (default: False)
 
     Returns:
@@ -167,7 +167,8 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, 
     """
     from stocks.models import Stock
 
-    snapshot_date = snapshot_time.date()
+    # Round to full hour
+    snapshot_datetime = now.replace(minute=0, second=0, microsecond=0)
     snapshots_created = 0
 
     # Get all unique tickers from both dicts
@@ -206,8 +207,8 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, 
         previous_snapshot = TickerMentionSnapshot.objects.filter(
             post=reddit_post,
             stock=stock,
-            snapshot_date__lt=snapshot_date
-        ).order_by('-snapshot_date').first()
+            snapshot_datetime__lt=snapshot_datetime
+        ).order_by('-snapshot_datetime').first()
 
         # Calculate deltas
         if previous_snapshot:
@@ -221,7 +222,7 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, 
         snapshot, created = TickerMentionSnapshot.objects.update_or_create(
             post=reddit_post,
             stock=stock,
-            snapshot_date=snapshot_date,
+            snapshot_datetime=snapshot_datetime,
             defaults={
                 'scrape_run': scrape_run,
                 'post_mention_count': post_mention_count,
@@ -233,7 +234,7 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, ticker_post_mentions, 
         )
 
         total_mentions = post_mention_count + comment_mention_count
-        logger.debug(f'{"Created" if created else "Updated"} ticker mention snapshot for {stock.symbol} in post {reddit_post.reddit_id} on {snapshot_date}: {total_mentions} mentions')
+        logger.debug(f'{"Created" if created else "Updated"} ticker mention snapshot for {stock.symbol} in post {reddit_post.reddit_id} at {snapshot_datetime}: {total_mentions} mentions')
         snapshots_created += 1
 
     return snapshots_created

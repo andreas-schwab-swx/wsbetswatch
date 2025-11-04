@@ -14,9 +14,6 @@ from django.test import TestCase
 from django.utils import timezone
 from reddit.config import RedditScraperConfig
 from reddit.utils.scraping import (
-    get_cutoff_datetime,
-    get_scrape_day_start,
-    get_post_age,
     remove_emojis,
     create_scrape_run,
     complete_scrape_run,
@@ -28,304 +25,6 @@ from reddit.utils.scraping import (
 from reddit.models import ScrapeRun
 
 
-class GetCutoffDatetimeTest(TestCase):
-    """
-    Test get_cutoff_datetime() function.
-
-    This function calculates post_created + X days aligned to 9:00 AM.
-    Used for: Comment cutoff, post tracking end.
-    """
-
-    def test_basic_forward_calculation(self):
-        """Test basic forward calculation with 7 days."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Shift: 15 Oct 12:00 + 15h = 16 Oct 03:00 → date = 16 Oct
-        # Expected: 16 Oct + 7 days = 23 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 23, 9, 0))
-
-        result = get_cutoff_datetime(post_created, RedditScraperConfig.TRACKING_WINDOW_DAYS)
-
-        self.assertEqual(result, expected)
-
-    def test_post_created_before_9am(self):
-        """Test post created before 9:00 AM."""
-        # Post created: 15 Oct 2025 08:00 (before 9:00)
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 8, 0))
-
-        # Shift to next day: 15 Oct 08:00 + 15h = 15 Oct 23:00 → date = 15 Oct
-        # Expected: 15 Oct + 7 days = 22 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 22, 9, 0))
-
-        result = get_cutoff_datetime(post_created, 7)
-
-        self.assertEqual(result, expected)
-
-    def test_post_created_at_9am(self):
-        """Test post created exactly at 9:00 AM."""
-        # Post created: 15 Oct 2025 09:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 9, 0))
-
-        # Shift: 15 Oct 09:00 + 15h = 16 Oct 00:00 → date = 16 Oct
-        # Expected: 16 Oct + 7 days = 23 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 23, 9, 0))
-
-        result = get_cutoff_datetime(post_created, 7)
-
-        self.assertEqual(result, expected)
-
-    def test_post_created_after_9am(self):
-        """Test post created after 9:00 AM."""
-        # Post created: 15 Oct 2025 14:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 14, 0))
-
-        # Shift: 15 Oct 14:00 + 15h = 16 Oct 05:00 → date = 16 Oct
-        # Expected: 16 Oct + 7 days = 23 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 23, 9, 0))
-
-        result = get_cutoff_datetime(post_created, 7)
-
-        self.assertEqual(result, expected)
-
-    def test_one_day_window(self):
-        """Test with 1 day window."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Shift: 15 Oct 12:00 + 15h = 16 Oct 03:00 → date = 16 Oct
-        # Expected: 16 Oct + 1 day = 17 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 17, 9, 0))
-
-        result = get_cutoff_datetime(post_created, 1)
-
-        self.assertEqual(result, expected)
-
-
-class GetScrapeDayStartTest(TestCase):
-    """
-    Test get_scrape_day_start() function.
-
-    This function calculates today - X days aligned to 9:00 AM.
-    Used for: Time threshold for new posts, tracking existing posts.
-    """
-
-    def test_afternoon_scrape_3_days_back(self):
-        """Test scraping in afternoon (after 9:00 AM), 3 days back."""
-        # Now: 18 Oct 2025 14:30 (after 9:00)
-        now = timezone.make_aware(datetime(2025, 10, 18, 14, 30))
-
-        # Current scrape day = 18 Oct (because 14:30 >= 9:00)
-        # 3 days back = 15 Oct
-        # Expected: 15 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 15, 9, 0))
-
-        result = get_scrape_day_start(now, 3)
-
-        self.assertEqual(result, expected)
-
-    def test_morning_scrape_3_days_back(self):
-        """Test scraping in morning (before 9:00 AM), 3 days back."""
-        # Now: 18 Oct 2025 08:30 (before 9:00)
-        now = timezone.make_aware(datetime(2025, 10, 18, 8, 30))
-
-        # Current scrape day = 17 Oct (because 08:30 < 9:00, belongs to yesterday)
-        # 3 days back = 14 Oct
-        # Expected: 14 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 14, 9, 0))
-
-        result = get_scrape_day_start(now, 3)
-
-        self.assertEqual(result, expected)
-
-    def test_exactly_9am_3_days_back(self):
-        """Test scraping exactly at 9:00 AM, 3 days back."""
-        # Now: 18 Oct 2025 09:00 (exactly at 9:00)
-        now = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
-
-        # Current scrape day = 18 Oct (because 09:00 >= 9:00)
-        # 3 days back = 15 Oct
-        # Expected: 15 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 15, 9, 0))
-
-        result = get_scrape_day_start(now, 3)
-
-        self.assertEqual(result, expected)
-
-    def test_late_night_scrape_7_days_back(self):
-        """Test scraping late at night (22:47), 7 days back."""
-        # Now: 18 Oct 2025 22:47 (late evening)
-        now = timezone.make_aware(datetime(2025, 10, 18, 22, 47))
-
-        # Current scrape day = 18 Oct (because 22:47 >= 9:00)
-        # 7 days back = 11 Oct
-        # Expected: 11 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 11, 9, 0))
-
-        result = get_scrape_day_start(now, 7)
-
-        self.assertEqual(result, expected)
-
-    def test_zero_days_back_afternoon(self):
-        """Test 0 days back (today's scrape day start), afternoon."""
-        # Now: 18 Oct 2025 14:30
-        now = timezone.make_aware(datetime(2025, 10, 18, 14, 30))
-
-        # Current scrape day = 18 Oct
-        # 0 days back = 18 Oct
-        # Expected: 18 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
-
-        result = get_scrape_day_start(now, 0)
-
-        self.assertEqual(result, expected)
-
-    def test_zero_days_back_morning(self):
-        """Test 0 days back (today's scrape day start), morning."""
-        # Now: 18 Oct 2025 08:30
-        now = timezone.make_aware(datetime(2025, 10, 18, 8, 30))
-
-        # Current scrape day = 17 Oct (before 9:00)
-        # 0 days back = 17 Oct
-        # Expected: 17 Oct 09:00
-        expected = timezone.make_aware(datetime(2025, 10, 17, 9, 0))
-
-        result = get_scrape_day_start(now, 0)
-
-        self.assertEqual(result, expected)
-
-
-class TimeBoundaryIntegrationTest(TestCase):
-    """
-    Integration tests for time boundary scenarios.
-
-    Tests realistic scraping scenarios with both functions.
-    """
-
-    def test_scrape_window_afternoon(self):
-        """Test complete scrape window calculation in afternoon."""
-        # Scraping at: 18 Oct 2025 14:30
-        now = timezone.make_aware(datetime(2025, 10, 18, 14, 30))
-
-        # Time threshold (3 days back): 15 Oct 09:00
-        time_threshold = get_scrape_day_start(now, 3)
-        expected_threshold = timezone.make_aware(datetime(2025, 10, 15, 9, 0))
-        self.assertEqual(time_threshold, expected_threshold)
-
-        # Upper threshold (today's scrape start): 18 Oct 09:00
-        upper_threshold = get_scrape_day_start(now, 0)
-        expected_upper = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
-        self.assertEqual(upper_threshold, expected_upper)
-
-        # Posts should be processed if:
-        # 15 Oct 09:00 <= post_time < 18 Oct 09:00
-
-    def test_scrape_window_late_night(self):
-        """Test complete scrape window calculation late at night."""
-        # Scraping at: 18 Oct 2025 22:47
-        now = timezone.make_aware(datetime(2025, 10, 18, 22, 47))
-
-        # Time threshold (3 days back): 15 Oct 09:00
-        time_threshold = get_scrape_day_start(now, 3)
-        expected_threshold = timezone.make_aware(datetime(2025, 10, 15, 9, 0))
-        self.assertEqual(time_threshold, expected_threshold)
-
-        # Upper threshold (today's scrape start): 18 Oct 09:00
-        upper_threshold = get_scrape_day_start(now, 0)
-        expected_upper = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
-        self.assertEqual(upper_threshold, expected_upper)
-
-        # Posts should be processed if:
-        # 15 Oct 09:00 <= post_time < 18 Oct 09:00
-        # Post at 18 Oct 10:00 → SKIP (>= upper_threshold)
-        # Post at 18 Oct 08:00 → PROCESS (< upper_threshold)
-
-    def test_post_comment_cutoff(self):
-        """Test post comment saving cutoff."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Comment cutoff: 23 Oct 09:00 (7 days later)
-        # Shift: 15 Oct 12:00 + 15h = 16 Oct 03:00 → date = 16 Oct
-        # 16 Oct + 7 days = 23 Oct 09:00
-        cutoff = get_cutoff_datetime(post_created, 7)
-        expected = timezone.make_aware(datetime(2025, 10, 23, 9, 0))
-        self.assertEqual(cutoff, expected)
-
-        # Comments should be saved if:
-        # comment_time <= 23 Oct 09:00
-        comment_within = timezone.make_aware(datetime(2025, 10, 22, 23, 59))
-        comment_outside = timezone.make_aware(datetime(2025, 10, 23, 10, 0))
-
-        self.assertLess(comment_within, cutoff)  # Should be saved
-        self.assertGreater(comment_outside, cutoff)  # Should be skipped
-
-
-class GetPostAgeTest(TestCase):
-    """
-    Test get_post_age() function.
-
-    Calculates post age in days with decimal precision.
-    """
-
-    def test_exact_days(self):
-        """Test age calculation with exact days."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Reference time: 18 Oct 2025 12:00 (exactly 3 days later)
-        reference = timezone.make_aware(datetime(2025, 10, 18, 12, 0))
-
-        age = get_post_age(post_created, reference)
-
-        self.assertEqual(age, 3.0)
-
-    def test_fractional_days(self):
-        """Test age calculation with fractional days."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Reference time: 15 Oct 2025 18:00 (6 hours later = 0.25 days)
-        reference = timezone.make_aware(datetime(2025, 10, 15, 18, 0))
-
-        age = get_post_age(post_created, reference)
-
-        self.assertEqual(age, 0.25)
-
-    def test_one_hour_old(self):
-        """Test age calculation for 1 hour old post."""
-        # Post created: 15 Oct 2025 12:00
-        post_created = timezone.make_aware(datetime(2025, 10, 15, 12, 0))
-
-        # Reference time: 15 Oct 2025 13:00 (1 hour later)
-        reference = timezone.make_aware(datetime(2025, 10, 15, 13, 0))
-
-        age = get_post_age(post_created, reference)
-
-        # 1 hour = 1/24 days = 0.04 (rounded to 2 decimals)
-        self.assertEqual(age, 0.04)
-
-    def test_default_reference_time(self):
-        """Test age calculation with default reference time (now)."""
-        # Create post 1 hour ago
-        post_created = timezone.now() - timedelta(hours=1)
-
-        age = get_post_age(post_created)
-
-        # Should be approximately 0.04 days (tolerance for test execution time)
-        self.assertAlmostEqual(age, 0.04, delta=0.01)
-
-    def test_seven_days_old(self):
-        """Test age calculation for 7 days old post."""
-        # Post created: 11 Oct 2025 09:00
-        post_created = timezone.make_aware(datetime(2025, 10, 11, 9, 0))
-
-        # Reference time: 18 Oct 2025 09:00 (exactly 7 days later)
-        reference = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
-
-        age = get_post_age(post_created, reference)
-
-        self.assertEqual(age, 7.0)
 
 
 class RemoveEmojisTest(TestCase):
@@ -383,17 +82,19 @@ class CreateScrapeRunTest(TestCase):
 
     def test_create_basic_scrape_run(self):
         """Test creating a basic scrape run."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         self.assertIsNotNone(scrape_run)
-        self.assertEqual(scrape_run.time_window_days, 3)
-        self.assertEqual(scrape_run.min_score, 10)
+        self.assertIsNotNone(scrape_run.config)
+        self.assertIn('min_score', scrape_run.config)
+        self.assertIn('min_comments', scrape_run.config)
+        self.assertIn('time_window_hours', scrape_run.config)
         self.assertEqual(scrape_run.status, 'running')
         self.assertIsNotNone(scrape_run.run_id)
 
     def test_run_id_format(self):
         """Test run_id follows YYMMDD-HHMMSS format."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         # Run ID should match format: YYMMDD-HHMMSS
         self.assertEqual(len(scrape_run.run_id), 13)
@@ -401,7 +102,7 @@ class CreateScrapeRunTest(TestCase):
 
     def test_started_utc_set(self):
         """Test started_utc is automatically set."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         # Should have started_utc set (not None)
         self.assertIsNotNone(scrape_run.started_utc)
@@ -416,7 +117,7 @@ class CompleteScrapeRunTest(TestCase):
 
     def test_complete_successful_run(self):
         """Test completing a successful scrape run."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         complete_scrape_run(scrape_run, posts_scraped=15, comments_count=350, status='completed')
 
@@ -428,7 +129,7 @@ class CompleteScrapeRunTest(TestCase):
 
     def test_complete_failed_run(self):
         """Test completing a failed scrape run."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         complete_scrape_run(scrape_run, posts_scraped=5, comments_count=50, status='failed')
 
@@ -438,7 +139,7 @@ class CompleteScrapeRunTest(TestCase):
 
     def test_completed_utc_set(self):
         """Test completed_utc is set on completion."""
-        scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        scrape_run = create_scrape_run()
 
         before = timezone.now()
         complete_scrape_run(scrape_run, posts_scraped=10, comments_count=100, status='completed')
@@ -538,10 +239,10 @@ class RefreshTickerAggregatesTest(TestCase):
     """
     Test refresh_ticker_aggregates() function.
 
-    Refreshes materialized view for daily ticker aggregates.
+    Refreshes materialized view for hourly ticker aggregates.
     """
 
-    @patch('reddit.utils.scraping.DailyTickerAggregate')
+    @patch('reddit.utils.scraping.HourlyTickerAggregate')
     def test_successful_refresh(self, mock_aggregate):
         """Test successful materialized view refresh."""
         mock_aggregate.refresh = Mock()
@@ -550,7 +251,7 @@ class RefreshTickerAggregatesTest(TestCase):
 
         mock_aggregate.refresh.assert_called_once()
 
-    @patch('reddit.utils.scraping.DailyTickerAggregate')
+    @patch('reddit.utils.scraping.HourlyTickerAggregate')
     @patch('reddit.utils.scraping.logger')
     def test_handle_refresh_exception(self, mock_logger, mock_aggregate):
         """Test handling exception during refresh."""
@@ -567,11 +268,56 @@ class ProcessNewPostTest(TestCase):
     Test process_new_post() function.
 
     Tests filtering logic and post processing for new posts.
+
+    ProcessNewPost - All Possible Cases:
+    =====================================
+
+    Filter Cases (Post is NOT saved):
+    ---------------------------------
+    1. Post already exists in DB
+       - RedditPost.objects.filter(reddit_id=...).first() returns existing post
+       - Return: False
+       - Test: test_skip_existing_post
+
+    2. Score too low per hour
+       - praw_post.score < post_age_hours * MIN_SCORE (5/h)
+       - Return: False
+       - Test: test_filter_low_score_per_hour
+
+    3. Comments too low per hour
+       - praw_post.num_comments < post_age_hours * MIN_COMMENTS (3/h)
+       - Return: False
+       - Test: test_filter_low_comments_per_hour
+
+    4. Ticker mentions too low
+       - ticker_count < TICKER_THRESHOLD (2 total)
+       - Return: False
+       - Test: test_filter_low_ticker_count
+
+    Success Cases (Post is saved):
+    ------------------------------
+    5. New post < 1h old, NO completed hour
+       - Post created: 14:00, Scraping: 14:30
+       - create_post_snapshots() → 0 snapshots (no completed hour)
+       - Return: True
+       - Test: test_process_new_post_success, test_create_real_snapshot_for_recent_post
+
+    6. New post ≥ 1h old, ONE completed hour
+       - Post created: 10:30, Scraping: 11:32
+       - create_post_snapshots() → 1 snapshot for 11:00
+       - Return: True
+       - Test: test_create_one_snapshot_for_one_hour_old_post
+
+    7. New post > 1h old, MULTIPLE completed hours
+       - Post created: 10:30, Scraping: 13:15
+       - create_post_snapshots() → 3 snapshots for 11:00, 12:00, 13:00
+       - Return: True
+       - Test: test_create_virtual_snapshots_for_old_post
     """
 
     def setUp(self):
         """Set up common test data."""
-        self.scrape_run = create_scrape_run(time_window_days=3, min_score=10)
+        self.scrape_run = create_scrape_run()
         self.now = timezone.make_aware(datetime(2025, 10, 18, 14, 30))
 
     def create_mock_post(self, **kwargs):
@@ -597,22 +343,28 @@ class ProcessNewPostTest(TestCase):
 
         return mock_post
 
-    @patch('reddit.utils.scraping.save_ticker_mention_snapshot')
-    @patch('reddit.utils.scraping.save_post_snapshot')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
     def test_process_new_post_success(self, mock_get_comments, mock_get_tickers,
                                       mock_save_post, mock_save_comments,
-                                      mock_save_snapshot, mock_save_ticker_snapshot):
-        """Test successfully processing a new post."""
-        # Setup mocks
-        mock_post = self.create_mock_post()
+                                      mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test successfully processing a new post (less than 1 hour old)."""
+        # Setup mocks - post created 30 minutes ago
+        mock_post = self.create_mock_post(
+            score=10,
+            num_comments=5,
+            created_utc=(self.now - timedelta(minutes=30)).timestamp()
+        )
         mock_get_comments.return_value = ('TSLA calls', [])
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
+        mock_create_post_snapshots.return_value = 0  # No completed hours
+        mock_create_ticker_snapshots.return_value = 0  # No completed hours
 
         # Execute
         result = process_new_post(mock_post, self.now, self.scrape_run)
@@ -621,15 +373,16 @@ class ProcessNewPostTest(TestCase):
         self.assertTrue(result)
         mock_save_post.assert_called_once()
         mock_save_comments.assert_called_once()
-        mock_save_snapshot.assert_called_once()
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
 
     @patch('reddit.utils.scraping.get_comments_data')
     def test_filter_low_score_per_hour(self, mock_get_comments):
         """Test filtering posts with low score per hour."""
-        # Post with score 5 but 10 hours old (needs 10+ score)
+        # Post with score 8 but 2 hours old (needs 2h * 5/h = 10 score)
         mock_post = self.create_mock_post(
-            score=5,
-            created_utc=(self.now - timedelta(hours=10)).timestamp()
+            score=8,
+            created_utc=(self.now - timedelta(hours=2)).timestamp()
         )
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
@@ -640,11 +393,11 @@ class ProcessNewPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_filter_low_comments_per_hour(self, mock_get_comments):
         """Test filtering posts with low comments per hour."""
-        # Post with 2 comments but 10 hours old (needs 5+ comments)
+        # Post with 4 comments but 2 hours old (needs 2h * 3/h = 6 comments)
         mock_post = self.create_mock_post(
             score=100,  # Good score
-            num_comments=2,
-            created_utc=(self.now - timedelta(hours=10)).timestamp()
+            num_comments=4,
+            created_utc=(self.now - timedelta(hours=2)).timestamp()
         )
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
@@ -685,57 +438,102 @@ class ProcessNewPostTest(TestCase):
 
         self.assertFalse(result)
 
-    @patch('reddit.utils.scraping.create_virtual_ticker_mention_snapshot')
-    @patch('reddit.utils.scraping.create_virtual_post_snapshots')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
     def test_create_virtual_snapshots_for_old_post(self, mock_get_comments, mock_get_tickers,
                                                     mock_save_post, mock_save_comments,
-                                                    mock_create_virtual, mock_create_ticker):
-        """Test creating virtual snapshots for posts older than 1 day."""
-        # Post created 2 days ago
+                                                    mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test creating virtual snapshots for posts older than 1 hour."""
+        # Post created 5 hours ago with comments
+        comments_data = [
+            {'reddit_id': 'c1', 'created_utc': (self.now - timedelta(hours=4)).timestamp()},
+            {'reddit_id': 'c2', 'created_utc': (self.now - timedelta(hours=3)).timestamp()},
+            {'reddit_id': 'c3', 'created_utc': (self.now - timedelta(hours=2)).timestamp()},
+        ]
         mock_post = self.create_mock_post(
-            created_utc=(self.now - timedelta(days=2)).timestamp()
+            score=50,
+            num_comments=15,
+            created_utc=(self.now - timedelta(hours=5)).timestamp()
         )
 
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', comments_data)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
+        mock_create_post_snapshots.return_value = 5
+        mock_create_ticker_snapshots.return_value = 5
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertTrue(result)
-        mock_create_virtual.assert_called_once()
-        mock_create_ticker.assert_called_once()
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
 
-    @patch('reddit.utils.scraping.save_ticker_mention_snapshot')
-    @patch('reddit.utils.scraping.save_post_snapshot')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_create_real_snapshot_for_new_post(self, mock_get_comments, mock_get_tickers,
-                                               mock_save_post, mock_save_comments,
-                                               mock_save_snapshot, mock_save_ticker):
-        """Test creating real snapshot for posts less than 1 day old."""
-        # Post created 6 hours ago
+    def test_create_real_snapshot_for_recent_post(self, mock_get_comments, mock_get_tickers,
+                                                   mock_save_post, mock_save_comments,
+                                                   mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test creating snapshots for posts less than 1 hour old (no completed hour yet)."""
+        # Post created 30 minutes ago
         mock_post = self.create_mock_post(
-            created_utc=(self.now - timedelta(hours=6)).timestamp()
+            score=10,
+            num_comments=5,
+            created_utc=(self.now - timedelta(minutes=30)).timestamp()
         )
 
         mock_get_comments.return_value = ('TSLA calls', [])
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
+        mock_create_post_snapshots.return_value = 0  # No completed hours
+        mock_create_ticker_snapshots.return_value = 0  # No completed hours
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertTrue(result)
-        mock_save_snapshot.assert_called_once()
-        mock_save_ticker.assert_called_once()
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
+
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
+    @patch('reddit.utils.scraping.save_comments')
+    @patch('reddit.utils.scraping.save_post')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
+    @patch('reddit.utils.scraping.get_comments_data')
+    def test_create_one_snapshot_for_one_hour_old_post(self, mock_get_comments, mock_get_tickers,
+                                                        mock_save_post, mock_save_comments,
+                                                        mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test creating ONE snapshot for post exactly 1 hour old (ONE completed hour)."""
+        # Post created at 10:30, scraping at 11:32 (self.now adjusted for this test)
+        # Completed hour: 11:00 (10:30-11:00 is the first complete hour)
+        test_now = timezone.make_aware(datetime(2025, 10, 18, 11, 32))
+        mock_post = self.create_mock_post(
+            score=10,
+            num_comments=5,
+            created_utc=timezone.make_aware(datetime(2025, 10, 18, 10, 30)).timestamp()
+        )
+
+        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        mock_reddit_post = Mock()
+        mock_save_post.return_value = mock_reddit_post
+        mock_create_post_snapshots.return_value = 1  # 1 snapshot for 11:00
+        mock_create_ticker_snapshots.return_value = 1
+
+        result = process_new_post(mock_post, test_now, self.scrape_run)
+
+        self.assertTrue(result)
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
 
 
 class ProcessExistingPostTest(TestCase):
@@ -743,12 +541,73 @@ class ProcessExistingPostTest(TestCase):
     Test process_existing_post() function.
 
     Tests snapshot creation logic for existing posts.
+
+    ProcessExistingPost - All Possible Cases:
+    ==========================================
+
+    Filter Cases (Snapshot is NOT created):
+    ---------------------------------------
+    1. Post has no last snapshot (data error)
+       - last_snapshot = None
+       - Return: False
+       - Test: test_error_no_last_snapshot
+
+    2. Snapshot for current hour already exists
+       - PostSnapshot.objects.filter(..., snapshot_datetime=current_hour).first() exists
+       - Return: False
+       - Test: test_skip_if_snapshot_already_exists
+
+    3. Delta score too low (since last snapshot)
+       - delta_score < snapshot_delta_hours * MIN_SCORE
+       - AND smoothing window check also fails
+       - Return: False
+       - Test: test_skip_low_delta_score
+
+    4. Delta comments too low (since last snapshot)
+       - delta_comments < snapshot_delta_hours * MIN_COMMENTS
+       - AND smoothing window check also fails
+       - Return: False
+       - Test: test_skip_low_delta_comments
+
+    5. No snapshots created (no completed hours with activity)
+       - create_post_snapshots_incremental() → snapshots_count = 0
+       - Return: False
+       - Test: Implicitly tested by other tests
+
+    Success Cases (Snapshot is created):
+    ------------------------------------
+    6. Last snapshot 1h ago, ONE completed hour
+       - Last snapshot: 13:00, Scraping: 14:15, current_hour: 14:00
+       - Completed hour: 14:00 (13:00-14:00 is completed!)
+       - create_post_snapshots_incremental() → 1 snapshot for 14:00
+       - Return: True
+       - Test: test_create_snapshot_for_active_post
+
+    7. Last snapshot 1h ago, NO new completed hour
+       - Last snapshot: 14:00, Scraping: 14:xx, current_hour: 14:00
+       - No new completed hour (14:00-14:59 still running)
+       - create_post_snapshots_incremental() → 0 snapshots
+       - Return: False (due to snapshots_count = 0)
+       - Test: test_skip_no_new_completed_hour
+
+    8. Last snapshot >1h ago, MULTIPLE completed hours
+       - Last snapshot: 10:00, Scraping: 15:05, current_hour: 15:00
+       - Completed hours: 11:00, 12:00, 13:00, 14:00, 15:00
+       - create_post_snapshots_incremental() → 5 snapshots
+       - Return: True
+       - Test: test_create_virtual_snapshots_for_multi_hour_gap
+
+    9. Smoothing window success (despite low delta)
+       - Delta since last snapshot too low
+       - BUT delta over SMOOTHING_WINDOW_HOURS (12h) is sufficient
+       - Return: True (with snapshots)
+       - Test: test_smoothing_window_success
     """
 
     def setUp(self):
         """Set up common test data."""
-        self.scrape_run = create_scrape_run(time_window_days=3, min_score=10)
-        self.now = timezone.make_aware(datetime(2025, 10, 18, 14, 30))  # Afternoon
+        self.scrape_run = create_scrape_run()
+        self.now = timezone.make_aware(datetime(2025, 10, 18, 14, 0, 0))  # 14:00 (rounded to hour)
 
         # Create existing post
         from reddit.models import RedditPost, PostSnapshot
@@ -756,14 +615,14 @@ class ProcessExistingPostTest(TestCase):
             reddit_id='post123',
             title='Test Post',
             scrape_run=self.scrape_run,
-            created_utc=timezone.make_aware(datetime(2025, 10, 15, 12, 0))
+            created_utc=timezone.make_aware(datetime(2025, 10, 18, 12, 0))  # 2 hours ago
         )
 
-        # Create last snapshot (17 Oct)
+        # Create last snapshot (1 hour ago - 13:00)
         self.last_snapshot = PostSnapshot.objects.create(
             post=self.reddit_post,
             scrape_run=self.scrape_run,
-            snapshot_date=datetime(2025, 10, 17).date(),
+            snapshot_datetime=timezone.make_aware(datetime(2025, 10, 18, 13, 0)),
             score=50,
             comments_count=20
         )
@@ -787,35 +646,57 @@ class ProcessExistingPostTest(TestCase):
 
         return mock_post
 
-    @patch('reddit.utils.scraping.save_ticker_mention_snapshot')
-    @patch('reddit.utils.scraping.save_post_snapshot')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
     def test_create_snapshot_for_active_post(self, mock_get_comments, mock_get_tickers,
                                              mock_save_post, mock_save_comments,
-                                             mock_save_snapshot, mock_save_ticker):
+                                             mock_create_post_snapshots, mock_create_ticker_snapshots):
         """Test creating snapshot for active existing post."""
         mock_post = self.create_mock_post(score=100, num_comments=50)
         mock_get_comments.return_value = ('TSLA calls', [])
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
+        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
+        mock_create_ticker_snapshots.return_value = 1
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         self.assertTrue(result)
-        mock_save_snapshot.assert_called_once()
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
+
+    def test_error_no_last_snapshot(self):
+        """Test error case when post has no last snapshot (data error)."""
+        from reddit.models import RedditPost
+
+        # Create post WITHOUT any snapshot (data error scenario)
+        post_without_snapshot = RedditPost.objects.create(
+            reddit_id='post_no_snapshot',
+            title='Post Without Snapshot',
+            scrape_run=self.scrape_run,
+            created_utc=timezone.make_aware(datetime(2025, 10, 18, 12, 0))
+        )
+
+        mock_post = self.create_mock_post(score=100, num_comments=50)
+
+        result = process_existing_post(post_without_snapshot, mock_post, self.now, self.scrape_run)
+
+        # Should return False and log error
+        self.assertFalse(result)
 
     def test_skip_if_snapshot_already_exists(self):
-        """Test skipping if snapshot for today already exists."""
+        """Test skipping if snapshot for current hour already exists."""
         from reddit.models import PostSnapshot
 
-        # Create snapshot for today (18 Oct)
+        # Create snapshot for current hour (18 Oct 14:00)
         PostSnapshot.objects.create(
             post=self.reddit_post,
             scrape_run=self.scrape_run,
-            snapshot_date=datetime(2025, 10, 18).date(),
+            snapshot_datetime=self.now,
             score=100,
             comments_count=50
         )
@@ -829,14 +710,11 @@ class ProcessExistingPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_skip_low_delta_score(self, mock_get_comments):
         """Test skipping posts with low delta score per hour."""
-        # Delta score = 100 - 50 = 50
-        # Delta days = 1 day = 24 hours
-        # Need: 50 >= 24 * 1 = 24 (PASS)
-        # But if score is only 55:
-        # Delta score = 55 - 50 = 5
-        # Need: 5 >= 24 (FAIL)
+        # Delta score = 54 - 50 = 4
+        # Delta hours = 1 hour
+        # Need: 4 >= 1 * 5 = 5 (FAIL)
 
-        mock_post = self.create_mock_post(score=55, num_comments=50)
+        mock_post = self.create_mock_post(score=54, num_comments=50)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
@@ -846,59 +724,148 @@ class ProcessExistingPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_skip_low_delta_comments(self, mock_get_comments):
         """Test skipping posts with low delta comments per hour."""
-        # Delta comments = 25 - 20 = 5
-        # Delta days = 1 day = 24 hours
-        # Need: 5 >= 24 * 0.5 = 12 (FAIL)
+        # Delta comments = 22 - 20 = 2
+        # Delta hours = 1 hour
+        # Need: 2 >= 1 * 3 = 3 (FAIL)
 
-        mock_post = self.create_mock_post(score=100, num_comments=25)
+        mock_post = self.create_mock_post(score=100, num_comments=22)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
         mock_get_comments.assert_not_called()
 
-    @patch('reddit.utils.scraping.create_virtual_ticker_mention_snapshot_incremental')
-    @patch('reddit.utils.scraping.create_virtual_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_create_virtual_snapshots_for_multi_day_gap(self, mock_get_comments, mock_get_tickers,
-                                                        mock_save_post, mock_save_comments,
-                                                        mock_create_virtual, mock_create_ticker):
-        """Test creating virtual snapshots when gap is more than 1 day."""
+    def test_create_virtual_snapshots_for_multi_hour_gap(self, mock_get_comments, mock_get_tickers,
+                                                         mock_save_post, mock_save_comments,
+                                                         mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test creating snapshots when gap is more than 1 hour."""
         from reddit.models import PostSnapshot
 
-        # Update last snapshot to be 3 days ago (15 Oct)
-        self.last_snapshot.snapshot_date = datetime(2025, 10, 15).date()
+        # Update last snapshot to be 5 hours ago (09:00)
+        self.last_snapshot.snapshot_datetime = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
         self.last_snapshot.save()
 
-        mock_post = self.create_mock_post(score=200, num_comments=100)
-        mock_get_comments.return_value = ('TSLA calls', [])
+        # Mock comments data with timestamps distributed over the gap
+        comments_data = [
+            {'reddit_id': 'c1', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 10, 0)).timestamp()},
+            {'reddit_id': 'c2', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 11, 30)).timestamp()},
+            {'reddit_id': 'c3', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 13, 0)).timestamp()},
+        ]
+
+        mock_post = self.create_mock_post(score=100, num_comments=50)
+        mock_get_comments.return_value = ('TSLA calls', comments_data)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
-        mock_create_virtual.return_value = (3, [0.3, 0.3, 0.4], 0)
-        mock_create_ticker.return_value = 3
+        mock_create_post_snapshots.return_value = (5, [0.2, 0.2, 0.2, 0.2, 0.2], 0)
+        mock_create_ticker_snapshots.return_value = 5
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         self.assertTrue(result)
-        mock_create_virtual.assert_called_once()
-        mock_create_ticker.assert_called_once()
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()
 
-    def test_scrape_day_calculation_before_9am(self):
-        """Test scrape day calculation when running before 9:00 AM."""
+    @patch('reddit.utils.scraping.get_comments_data')
+    def test_skip_multi_hour_gap_without_comments(self, mock_get_comments):
+        """Test skipping posts with multi-hour gap but no new comments."""
         from reddit.models import PostSnapshot
 
-        # Set time to early morning (8:30 AM on 18 Oct)
-        morning_time = timezone.make_aware(datetime(2025, 10, 18, 8, 30))
+        # Update last snapshot to be 5 hours ago (09:00)
+        self.last_snapshot.snapshot_datetime = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
+        self.last_snapshot.comments_count = 20
+        self.last_snapshot.save()
 
-        # Current scrape day should be 17 Oct (yesterday)
-        # Check if snapshot for 17 Oct exists (yes, created in setUp)
+        # Post still has 20 comments (no new comments in 5 hours)
+        mock_post = self.create_mock_post(score=100, num_comments=20)
+        mock_get_comments.return_value = ('TSLA calls', [])
 
-        mock_post = self.create_mock_post()
+        result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        result = process_existing_post(self.reddit_post, mock_post, morning_time, self.scrape_run)
-
-        # Should return False because snapshot for 17 Oct already exists
+        # Should return False - post not popular anymore
         self.assertFalse(result)
+
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.save_comments')
+    @patch('reddit.utils.scraping.save_post')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
+    @patch('reddit.utils.scraping.get_comments_data')
+    def test_skip_no_new_completed_hour(self, mock_get_comments, mock_get_tickers,
+                                        mock_save_post, mock_save_comments,
+                                        mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test skipping when last snapshot = current_hour (no new completed hour)."""
+        from reddit.models import PostSnapshot
+
+        # Update last snapshot to current hour (14:00)
+        # This means we're scraping during 14:xx, but 14:00-15:00 is NOT complete yet
+        self.last_snapshot.snapshot_datetime = self.now  # 14:00
+        self.last_snapshot.save()
+
+        mock_post = self.create_mock_post(score=100, num_comments=50)
+        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        mock_save_post.return_value = self.reddit_post
+        mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hour
+        mock_create_ticker_snapshots.return_value = 0
+
+        result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
+
+        # Should return False - no new completed hour
+        self.assertFalse(result)
+
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.save_comments')
+    @patch('reddit.utils.scraping.save_post')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
+    @patch('reddit.utils.scraping.get_comments_data')
+    def test_smoothing_window_success(self, mock_get_comments, mock_get_tickers,
+                                       mock_save_post, mock_save_comments,
+                                       mock_create_post_snapshots, mock_create_ticker_snapshots):
+        """Test smoothing window allows snapshot when delta is low but smoothing window shows activity."""
+        from reddit.models import PostSnapshot
+
+        # Delete the default last_snapshot from setUp (13:00)
+        self.last_snapshot.delete()
+
+        # Create snapshots to simulate smoothing window scenario
+        # Post created at 00:00, snapshots at 01:00, 02:00, ..., 13:00
+        post_created = timezone.make_aware(datetime(2025, 10, 18, 0, 0))
+        self.reddit_post.created_utc = post_created
+        self.reddit_post.save()
+
+        # Create snapshots every hour from 01:00 to 13:00
+        for hour in range(1, 14):
+            snapshot_time = timezone.make_aware(datetime(2025, 10, 18, hour, 0))
+            PostSnapshot.objects.create(
+                post=self.reddit_post,
+                scrape_run=self.scrape_run,
+                snapshot_datetime=snapshot_time,
+                score=50 + hour,  # Slowly increasing score
+                comments_count=20 + hour
+            )
+
+        # Last snapshot at 13:00 with score=63, comments=33
+        # Current scraping at 14:00 with score=68, comments=37
+        # Delta since last snapshot: score=5 (< 5/h threshold), comments=4 (> 3/h threshold)
+        # But smoothing window (12h) from 02:00 to 14:00 shows good activity
+
+        mock_post = self.create_mock_post(score=68, num_comments=37)
+        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        mock_save_post.return_value = self.reddit_post
+        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
+        mock_create_ticker_snapshots.return_value = 1
+
+        result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
+
+        # Should return True - smoothing window allows snapshot
+        self.assertTrue(result)
+        mock_create_post_snapshots.assert_called_once()
+        mock_create_ticker_snapshots.assert_called_once()

@@ -26,7 +26,7 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
         dict: Contains dates, tickers, heatmap_data, and global_max
     """
     # Get latest available date
-    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_date').first()
+    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
         return {
             'dates': [],
@@ -35,13 +35,13 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
             'global_max': 0
         }
 
-    end_date = latest_snapshot.snapshot_date
+    end_date = latest_snapshot.snapshot_datetime
     start_date = end_date - timedelta(days=days - 1)
 
     # Get all unique tickers in the date range
     all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_date__gte=start_date,
-        snapshot_date__lte=end_date
+        snapshot_datetime__gte=start_date,
+        snapshot_datetime__lte=end_date
     ).values_list('stock__symbol', flat=True).distinct()
 
     # Get data for each ticker
@@ -49,13 +49,13 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     for ticker in all_tickers:
         snapshots = TickerMentionSnapshot.objects.filter(
             stock__symbol=ticker,
-            snapshot_date__gte=start_date,
-            snapshot_date__lte=end_date
-        ).values('snapshot_date').annotate(
+            snapshot_datetime__gte=start_date,
+            snapshot_datetime__lte=end_date
+        ).values('snapshot_datetime').annotate(
             posts_count=Count('post', distinct=True)
-        ).order_by('snapshot_date')
+        ).order_by('snapshot_datetime')
 
-        ticker_data[ticker] = {d['snapshot_date']: d['posts_count'] or 0 for d in snapshots}
+        ticker_data[ticker] = {d['snapshot_datetime']: d['posts_count'] or 0 for d in snapshots}
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)
@@ -90,7 +90,7 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
         dict: Contains dates, tickers, heatmap_data, and global_max
     """
     # Get latest available date
-    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_date').first()
+    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
         return {
             'dates': [],
@@ -99,13 +99,13 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
             'global_max': 0
         }
 
-    end_date = latest_snapshot.snapshot_date
+    end_date = latest_snapshot.snapshot_datetime
     start_date = end_date - timedelta(days=days - 1)
 
     # Get all unique tickers in the date range
     all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_date__gte=start_date,
-        snapshot_date__lte=end_date
+        snapshot_datetime__gte=start_date,
+        snapshot_datetime__lte=end_date
     ).values_list('stock__symbol', flat=True).distinct()
 
     # Get all data for these tickers in date range (mentions per day)
@@ -113,13 +113,13 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
     for ticker in all_tickers:
         snapshots = TickerMentionSnapshot.objects.filter(
             stock__symbol=ticker,
-            snapshot_date__gte=start_date,
-            snapshot_date__lte=end_date
-        ).values('snapshot_date').annotate(
+            snapshot_datetime__gte=start_date,
+            snapshot_datetime__lte=end_date
+        ).values('snapshot_datetime').annotate(
             mentions=Sum('post_mention_count') + Sum('comment_mention_count')
-        ).order_by('snapshot_date')
+        ).order_by('snapshot_datetime')
 
-        ticker_data[ticker] = {d['snapshot_date']: d['mentions'] or 0 for d in snapshots}
+        ticker_data[ticker] = {d['snapshot_datetime']: d['mentions'] or 0 for d in snapshots}
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)
@@ -158,7 +158,7 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
     from ..models import PostSnapshot
 
     # Get latest available date
-    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_date').first()
+    latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
         return {
             'dates': [],
@@ -167,13 +167,13 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
             'global_max': 0
         }
 
-    end_date = latest_snapshot.snapshot_date
+    end_date = latest_snapshot.snapshot_datetime
     start_date = end_date - timedelta(days=days - 1)
 
     # Get all unique tickers in the date range
     all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_date__gte=start_date,
-        snapshot_date__lte=end_date
+        snapshot_datetime__gte=start_date,
+        snapshot_datetime__lte=end_date
     ).values_list('stock__symbol', flat=True).distinct()
 
     # Get all data for these tickers in date range (score per day)
@@ -183,16 +183,16 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
         # Only sum PostSnapshots from the same date
         snapshots = TickerMentionSnapshot.objects.filter(
             stock__symbol=ticker,
-            snapshot_date__gte=start_date,
-            snapshot_date__lte=end_date
-        ).values('snapshot_date').annotate(
+            snapshot_datetime__gte=start_date,
+            snapshot_datetime__lte=end_date
+        ).values('snapshot_datetime').annotate(
             score_sum=Sum(
                 'post__snapshots__score',
-                filter=Q(post__snapshots__snapshot_date=F('snapshot_date'))
+                filter=Q(post__snapshots__snapshot_datetime=F('snapshot_datetime'))
             )
-        ).order_by('snapshot_date')
+        ).order_by('snapshot_datetime')
 
-        ticker_data[ticker] = {d['snapshot_date']: d['score_sum'] or 0 for d in snapshots}
+        ticker_data[ticker] = {d['snapshot_datetime']: d['score_sum'] or 0 for d in snapshots}
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)

@@ -27,4 +27,4 @@ scipy
 chromadb
 
 # LLM Integration (next step)
-ollama
+#ollama

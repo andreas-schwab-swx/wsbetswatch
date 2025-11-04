@@ -16,14 +16,20 @@ DEBUG = False
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('SECRET_KEY')
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
+ALLOWED_HOSTS = [
+    'wsbetswat.ch',
+    'www.wsbetswat.ch',
+]
 
 
 
 
 
 # CORS settings for production
-CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
+CORS_ALLOWED_ORIGINS = [
+    'https://wsbetswat.ch',
+    'https://www.wsbetswat.ch',
+]
 
 
 
@@ -33,7 +39,10 @@ CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
 
 
 # CSRF Trusted Origins
-CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
+CSRF_TRUSTED_ORIGINS = [
+    'https://wsbetswat.ch',
+    'https://www.wsbetswat.ch',
+]
 
 
 

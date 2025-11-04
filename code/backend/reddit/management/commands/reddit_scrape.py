@@ -2,81 +2,79 @@
 # Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
 
 """
-Daily Reddit scraping command for r/wallstreetbets ticker mentions.
+Hourly Reddit scraping command for r/wallstreetbets ticker mentions.
 
-This command is designed to run daily (via cron) and maintains real-time tracking
+This command is designed to run hourly (via cron) and maintains real-time tracking
 of posts and ticker mentions with accurate delta calculations.
 
 WORKFLOW OVERVIEW:
 ==================
 
-1. SCRAPE NEW POSTS (last TIME_WINDOW_DAYS = 3 days)
-   - Fetches posts from Reddit API using get_scrape_day_start()
-   - Time threshold aligned to 9:00 AM boundary
+1. SCRAPE NEW POSTS (last TIME_WINDOW_HOURS)
+   - Fetches posts from Reddit API within the configured time window
    - Filters: MIN_SCORE per hour, MIN_COMMENTS per hour, TICKER_THRESHOLD
    - Processes posts through process_new_post():
-     * Post age > 1 day: Creates synthetic snapshots over post lifetime
-     * Post age ≤ 1 day: Creates single real snapshot
+     * Post age > 1 hour: Creates synthetic snapshots over post lifetime
+     * Post age ≤ 1 hour: Creates single real snapshot
    - Skips posts already in database (handled by track_existing_posts)
 
-2. TRACK EXISTING POSTS (last TRACKING_WINDOW_DAYS = 7 days)
-   - Fetches existing posts from database using get_scrape_day_start()
-   - Time threshold aligned to 9:00 AM boundary
-   - Checks if snapshot for today already exists (skip if yes)
+2. TRACK EXISTING POSTS (last TRACKING_WINDOW_HOURS)
+   - Fetches existing posts from database within the tracking window
+   - Checks if snapshot for current hour already exists (skip if yes)
    - Calculates delta from last snapshot
-   - Filters: MIN_SCORE per hour since last snapshot, MIN_COMMENTS per hour
+   - Filters: MIN_SCORE and MIN_COMMENTS per hour since last snapshot
+   - SMOOTHING_WINDOW_HOURS fallback: If activity insufficient, checks last 12h average
    - Creates new snapshot if activity threshold met:
-     * Snapshot delta > 1 day: Creates incremental synthetic snapshots
-     * Snapshot delta = 1 day: Creates single real snapshot
+     * Snapshot delta > 1 hour AND has new comments: Creates incremental synthetic snapshots
+     * Snapshot delta = 1 hour: Creates single real snapshot
+     * Snapshot delta > 1 hour WITHOUT comments: Skips (post no longer popular)
 
-3. TIME BOUNDARIES (9:00 AM Alignment):
-   - All time calculations use DAY_START_HOUR (9:00 AM UTC)
-   - get_scrape_day_start(now, days_back):
-     * If now = 18 Oct 14:30, days_back = 3 → 15 Oct 09:00
-     * If now = 18 Oct 08:30, days_back = 3 → 14 Oct 09:00 (before 9:00!)
-   - get_cutoff_datetime(post_created, days_forward):
-     * Post created 15 Oct 12:00, days = 7 → 22 Oct 09:00
-   - Comment saving: Only saves comments within TRACKING_WINDOW_DAYS (7 days)
+3. HOURLY SNAPSHOTS:
+   - All snapshots are created on hourly boundaries (rounded to full hour)
+   - snapshot_datetime field stores the exact hour (e.g., 2025-10-18 14:00:00)
+   - Comment saving: Only saves comments within TRACKING_WINDOW_HOURS from post creation
+   - Post tracking: Continues for TRACKING_WINDOW_HOURS after creation
 
 4. SYNTHETIC SNAPSHOTS:
-   - Created when post age > 1 day or snapshot delta > 1 day
-   - Uses real comment timestamps to calculate activity distribution per day
-   - Score/comments distributed proportionally based on comment distribution
-   - Example: 40% comments on day 1 → 40% of score/comments assigned to day 1
-   - Marked with is_synthetic=True
-   - Limited to TRACKING_WINDOW_DAYS (7 days max)
 
-5. TICKER MENTION TRACKING:
-   - Searches post title, content AND comments (max 1000 comments)
-   - Separates post_mention_count vs comment_mention_count
-   - Only tracks if total mentions >= TICKER_THRESHOLD (2)
-   - Resolves ticker aliases to primary stock symbols
-   - Creates TickerMentionSnapshot for each stock per day
+   4a. For NEW posts (process_new_post):
+       - Created when post age > 1 hour
+       - Distributes score/comments over ALL hours since post creation
+       - Uses comment timestamps to calculate hourly distribution
+       - Example: Post 5h old → creates 5 synthetic snapshots (1 per hour)
+       - All hours included (no MIN_COMMENTS threshold per hour)
+       - Marked with is_synthetic=True
 
-6. DATA REFRESH:
-   - Refreshes DailyTickerAggregate materialized view after scraping
+   4b. For EXISTING posts (process_existing_post):
+       - Only tracked within TRACKING_WINDOW_HOURS from post creation
+       - Created when snapshot delta > 1 hour AND new comments exist
+       - Distributes NEW score/comments over missing hours since last snapshot
+       - Uses NEW comment timestamps for incremental distribution
+       - Example: Last snapshot 3h ago, 10 new comments → distributes over 3 hours
+       - SMOOTHING_WINDOW_HOURS: Falls back to 12h average if hourly activity insufficient
+       - If no new comments over multiple hours → post skipped (no longer popular)
+       - Marked with is_synthetic=True
+
+5. DATA REFRESH:
+   - Refreshes hourly ticker aggregate materialized view after scraping
    - Ensures aggregated statistics are up-to-date
    - Runs before completing scrape run
 
 CONFIGURATION:
 ==============
 All configuration from RedditScraperConfig:
-- TIME_WINDOW_DAYS = 3 (new post fetch window)
-- TRACKING_WINDOW_DAYS = 7 (maximum tracking duration)
-- MIN_SCORE = 1 (score per hour threshold)
-- MIN_COMMENTS = 0.5 (comments per hour threshold)
+- TIME_WINDOW_HOURS = 72 (new post fetch window, ~3 days)
+- TRACKING_WINDOW_HOURS = 168 (maximum tracking duration, ~7 days)
+- SMOOTHING_WINDOW_HOURS = 12 (fallback window for activity calculation)
+- MIN_SCORE = 5 (score per hour threshold)
+- MIN_COMMENTS = 3 (comments per hour threshold)
 - TICKER_THRESHOLD = 2 (minimum ticker mentions)
-- DAY_START_HOUR = 9 (9:00 AM UTC boundary)
 """
 import logging
-import re
-import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
-from django.utils import timezone
-from reddit.models import RedditPost, PostSnapshot, TickerMentionSnapshot
-from stocks.models import Stock
+from reddit.models import RedditPost
 from reddit.config import RedditScraperConfig
 from reddit.utils.scraping import (
     create_scrape_run,
@@ -84,7 +82,6 @@ from reddit.utils.scraping import (
     initialize_subreddit_wallstreetbets,
     process_new_post,
     process_existing_post,
-    get_scrape_day_start,
     refresh_ticker_aggregates
 )
 
@@ -101,14 +98,15 @@ logger.propagate = False
 
 
 class Command(BaseCommand):
-    help = 'Daily Reddit scraping for r/wallstreetbets ticker mentions'
+    help = 'Hourly Reddit scraping for r/wallstreetbets ticker mentions'
 
     # Import configuration from central config
+    TIME_WINDOW_HOURS = RedditScraperConfig.TIME_WINDOW_HOURS
+    TRACKING_WINDOW_HOURS = RedditScraperConfig.TRACKING_WINDOW_HOURS
+    SMOOTHING_WINDOW_HOURS = RedditScraperConfig.SMOOTHING_WINDOW_HOURS
     MIN_SCORE = RedditScraperConfig.MIN_SCORE
-    TIME_WINDOW_DAYS = RedditScraperConfig.TIME_WINDOW_DAYS
-    TICKER_THRESHOLD = RedditScraperConfig.TICKER_THRESHOLD
-    TRACKING_WINDOW_DAYS = RedditScraperConfig.TRACKING_WINDOW_DAYS
     MIN_COMMENTS = RedditScraperConfig.MIN_COMMENTS
+    TICKER_THRESHOLD = RedditScraperConfig.TICKER_THRESHOLD
     RATE_LIMIT_PAUSE = RedditScraperConfig.RATE_LIMIT_PAUSE
     BATCH_SIZE = RedditScraperConfig.BATCH_SIZE
 
@@ -128,7 +126,7 @@ class Command(BaseCommand):
         logger.info('Starting test Reddit scrape...')
 
         # Create scrape run using utility function
-        scrape_run = create_scrape_run(self.TIME_WINDOW_DAYS, self.MIN_SCORE)
+        scrape_run = create_scrape_run()
         logger.info(f'Created scrape run: {scrape_run.run_id}')
 
         try:
@@ -137,9 +135,9 @@ class Command(BaseCommand):
             posts_count, comments_count = self.track_existing_posts(scrape_run)
 
             # Refresh materialized view before completing scrape run
-            logger.info('Refreshing daily ticker aggregate view...')
+            logger.info('Refreshing hourly ticker aggregate view...')
             refresh_ticker_aggregates()
-            logger.info('Daily ticker aggregate view refreshed')
+            logger.info('Hourly ticker aggregate view refreshed')
 
             # Complete scrape run using utility function
             complete_scrape_run(scrape_run, posts_count, comments_count, 'completed')
@@ -153,33 +151,34 @@ class Command(BaseCommand):
 
     def scrape_new_posts(self, scrape_run):
         """
-        Scrape posts from subreddit and classify them for processing.
+        Scrape new posts from last TIME_WINDOW_HOURS (72h).
 
-        Implements the 2-category classification:
-        A) New posts within 3 days, MIN_SCORE: 10 per day, TICKER_THRESHOLD: 2
-        B) Existing posts within 7 days,
-        A) Existing posts: Update with new snapshots
-        B) New posts (≤25h): Create with first snapshot
-        C) Late discovery (>25h, high score): Create with synthetic history
+        Fetches posts created within the last 72 hours but excludes posts
+        from the current hour (which belong to the next scrape run).
+
+        Posts must meet activity thresholds (MIN_SCORE/h, MIN_COMMENTS/h,
+        TICKER_THRESHOLD) to be saved to database.
 
         Args:
-            time_threshold: Datetime threshold for post age
             scrape_run: ScrapeRun instance to associate posts with
 
         Returns:
-            Tuple of (ticker_counts, ticker_scores, ticker_ratios, pcomments_count, posts_count, tcomments_count)
+            Tuple of (posts_count, comments_count)
         """
-        # Initialize counters and metrics
-        now = datetime.now(dt_timezone.utc)  # Current time (timezone-aware)
+        # Initialize counters
+        now = datetime.now(dt_timezone.utc)
 
-        # Calculate time threshold: TIME_WINDOW_DAYS ago, aligned to 9:00 AM
-        time_threshold = get_scrape_day_start(now, self.TIME_WINDOW_DAYS)
+        # Current hour start (e.g., 14:00:00) - posts from this hour are excluded
+        current_hour = now.replace(minute=0, second=0, microsecond=0)
 
-        posts_count = 0  # Total posts that passed all filters
-        posts_ignored_count = 0  # Total posts filtered out
-        comments_count = 0  # Total comments from processed posts
+        # Time threshold: TIME_WINDOW_HOURS (72h) ago
+        time_threshold = now - timedelta(hours=self.TIME_WINDOW_HOURS)
 
-        logger.info(f'Fetching posts from Reddit (min score: {self.MIN_SCORE})...')
+        posts_count = 0
+        posts_ignored_count = 0
+        comments_count = 0
+
+        logger.info(f'Fetching new posts from last {self.TIME_WINDOW_HOURS}h (excluding current hour)...')
 
         # Initialize Reddit API and subreddit
         subreddit = initialize_subreddit_wallstreetbets()
@@ -194,42 +193,39 @@ class Command(BaseCommand):
         )
         logger.info('=' * 135)
 
-        # Calculate upper threshold: today's scrape day start (9:00 AM)
-        upper_threshold = get_scrape_day_start(now, 0)
-
         for praw_post in subreddit.new(limit=1000):
             post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
 
-            # Stop when we reach posts older than time window
+            # Stop when we reach posts older than TIME_WINDOW_HOURS
             if post_time < time_threshold:
-                logger.info(f'Reached time threshold after processed post nr {posts_count}')
+                logger.info(f'Reached time threshold ({self.TIME_WINDOW_HOURS}h) after {posts_count} processed posts')
                 break
 
-            # Skip posts created after today's scrape day start (9:00 AM)
-            # These belong to tomorrow's scrape
-            if post_time >= upper_threshold:
+            # Skip posts from current hour (belong to next scrape)
+            if post_time >= current_hour:
                 posts_ignored_count += 1
                 continue
 
-            # Process post (filter, analyze, save to database)
+            # Process post (check thresholds, analyze, save to database)
             if process_new_post(praw_post, now, scrape_run):
                 posts_count += 1
             else:
                 posts_ignored_count += 1
 
         logger.info('=' * 135)
-        logger.info(f'Total posts analyzed: {posts_count}')
+        logger.info(f'Total new posts saved: {posts_count}')
+        logger.info(f'Total posts ignored: {posts_ignored_count} (threshold not met or current hour)')
 
         return posts_count, comments_count
 
 
     def track_existing_posts(self, scrape_run):
         """
-        Track existing posts not older than TRACKING_WINDOW_DAYS (7 days) that are still active.
+        Track existing posts not older than TRACKING_WINDOW_HOURS (168h = 7 days) that are still active.
 
-        Checks all posts in database and creates snapshots if they meet activity threshold.
-        Only posts with MIN_COMMENTS new comments since last snapshot are tracked.
-        Checks if snapshot for today (9:00 AM boundary) already exists.
+        Checks all posts in database and creates hourly snapshots if they meet activity threshold.
+        Only posts with sufficient activity since last snapshot are tracked.
+        Checks if snapshot for current hour already exists.
 
         Args:
             scrape_run: ScrapeRun instance to associate snapshots with
@@ -240,8 +236,8 @@ class Command(BaseCommand):
         # Initialize counters and metrics
         now = datetime.now(dt_timezone.utc)
 
-        # Calculate time threshold: TRACKING_WINDOW_DAYS ago, aligned to 9:00 AM
-        time_threshold = get_scrape_day_start(now, self.TRACKING_WINDOW_DAYS)
+        # Calculate time threshold: TRACKING_WINDOW_HOURS ago
+        time_threshold = now - timedelta(hours=self.TRACKING_WINDOW_HOURS)
 
         posts_count = 0
         posts_ignored_count = 0  # Total posts filtered out

@@ -11,8 +11,9 @@ class ScrapeRun(models.Model):
     """
     Track individual scraping sessions.
 
-    Each scraping run has a unique ID based on timestamp (YYMMDD-HHMM)
+    Each scraping run has a unique ID based on timestamp (YYMMDD-HHMMSS)
     to identify and group all data collected in that session.
+    Stores configuration parameters used for this specific run.
     """
     run_id = models.CharField(
         max_length=13,
@@ -29,10 +30,12 @@ class ScrapeRun(models.Model):
         blank=True,
         help_text='When the scraping run completed'
     )
+
+    # Statistics
     comments_count = models.IntegerField(
         default=0,
         help_text='Total number of comments on all scraped posts'
-    )    
+    )
     posts_scraped = models.IntegerField(
         default=0,
         help_text='Number of posts scraped in this run'
@@ -46,13 +49,11 @@ class ScrapeRun(models.Model):
         default='running',
         help_text='Status: running, completed, failed'
     )
-    time_window_days = models.IntegerField(
-        default=3,
-        help_text='Number of days to look back for posts'
-    )
-    min_score = models.IntegerField(
-        default=10,
-        help_text='Minimum post score threshold'
+
+    # Configuration snapshot (for historical reference)
+    config = models.JSONField(
+        default=dict,
+        help_text='Configuration parameters used for this run (time_window_hours, tracking_window_hours, smoothing_window_hours, min_score, min_comments, ticker_threshold)'
     )
 
     class Meta:
@@ -186,10 +187,10 @@ class RedditComment(models.Model):
 
 class PostSnapshot(models.Model):
     """
-    Daily snapshot of post metrics.
+    Hourly snapshot of post metrics.
 
     Tracks how a post develops over time by capturing metrics
-    at each scraping run. Used for trend analysis and identifying
+    at each scraping run (hourly). Used for trend analysis and identifying
     posts that are gaining or losing momentum.
     """
     post = models.ForeignKey(
@@ -198,8 +199,9 @@ class PostSnapshot(models.Model):
         related_name='snapshots',
         help_text='The Reddit post this snapshot belongs to'
     )
-    snapshot_date = models.DateField(
-        help_text='Date of this snapshot (typically the scrape date)'
+    snapshot_datetime = models.DateTimeField(
+        db_index=True,
+        help_text='Timestamp of this snapshot (rounded to full hour)'
     )
     scrape_run = models.ForeignKey(
         ScrapeRun,
@@ -251,22 +253,22 @@ class PostSnapshot(models.Model):
     )
 
     class Meta:
-        ordering = ['-snapshot_date']
-        unique_together = [['post', 'snapshot_date']]
+        ordering = ['-snapshot_datetime']
+        unique_together = [['post', 'snapshot_datetime']]
         indexes = [
-            models.Index(fields=['snapshot_date', '-score_delta']),
-            models.Index(fields=['post', 'snapshot_date']),
+            models.Index(fields=['snapshot_datetime', '-score_delta']),
+            models.Index(fields=['post', 'snapshot_datetime']),
         ]
 
     def __str__(self):
-        return f"{self.post.reddit_id} on {self.snapshot_date}: score={self.score} (Δ{self.score_delta})"
+        return f"{self.post.reddit_id} at {self.snapshot_datetime}: score={self.score} (Δ{self.score_delta})"
 
 
 class TickerMentionSnapshot(models.Model):
     """
-    Daily snapshot of ticker mentions per post.
+    Hourly snapshot of ticker mentions per post.
 
-    Tracks which tickers were mentioned in which posts on a specific day,
+    Tracks which tickers were mentioned in which posts at a specific hour,
     with counts and metrics for trend analysis. Replaces the static
     TickerMention model to enable temporal tracking.
     """
@@ -276,8 +278,9 @@ class TickerMentionSnapshot(models.Model):
         related_name='ticker_mention_snapshots',
         help_text='The Reddit post'
     )
-    snapshot_date = models.DateField(
-        help_text='Date of this snapshot'
+    snapshot_datetime = models.DateTimeField(
+        db_index=True,
+        help_text='Timestamp of this snapshot (rounded to full hour)'
     )
     scrape_run = models.ForeignKey(
         ScrapeRun,
@@ -319,42 +322,43 @@ class TickerMentionSnapshot(models.Model):
     )
 
     class Meta:
-        ordering = ['-snapshot_date', '-post_mention_count']
-        unique_together = [['post', 'stock', 'snapshot_date']]
+        ordering = ['-snapshot_datetime', '-post_mention_count']
+        unique_together = [['post', 'stock', 'snapshot_datetime']]
         indexes = [
-            models.Index(fields=['stock', 'snapshot_date']),
-            models.Index(fields=['post', 'snapshot_date']),
-            models.Index(fields=['snapshot_date', '-post_mention_count']),
+            models.Index(fields=['stock', 'snapshot_datetime']),
+            models.Index(fields=['post', 'snapshot_datetime']),
+            models.Index(fields=['snapshot_datetime', '-post_mention_count']),
         ]
 
     def __str__(self):
         total = self.post_mention_count + self.comment_mention_count
-        return f"{self.stock.symbol} in {self.post.reddit_id} on {self.snapshot_date}: {total} mentions"
+        return f"{self.stock.symbol} in {self.post.reddit_id} at {self.snapshot_datetime}: {total} mentions"
 
 
-class DailyTickerAggregate(models.Model):
+class HourlyTickerAggregate(models.Model):
     """
-    Daily aggregated ticker statistics across all posts.
+    Hourly aggregated ticker statistics across all posts.
 
     This is a PostgreSQL materialized view that aggregates all ticker mentions
-    per day for fast querying. The view is refreshed after each scrape run.
+    per hour for fast querying. The view is refreshed after each scrape run.
 
-    Provides daily summaries showing which tickers are trending based on
+    Provides hourly summaries showing which tickers are trending based on
     mention counts, post engagement, and sentiment indicators.
     """
     stock = models.ForeignKey(
         'stocks.Stock',
         on_delete=models.DO_NOTHING,
-        related_name='daily_aggregates',
+        related_name='hourly_aggregates',
         help_text='The stock ticker'
     )
-    snapshot_date = models.DateField(
-        help_text='Date of this aggregate'
+    snapshot_datetime = models.DateTimeField(
+        db_column='snapshot_date',  # Column alias from materialized view
+        help_text='Hour of this aggregate (rounded to full hour)'
     )
 
     # Mention metrics
     total_mentions = models.IntegerField(
-        help_text='Total mentions across all posts on this day'
+        help_text='Total mentions across all posts in this hour'
     )
     posts_count = models.IntegerField(
         help_text='Number of posts mentioning this ticker'
@@ -378,27 +382,27 @@ class DailyTickerAggregate(models.Model):
         help_text='Average upvote ratio across all posts mentioning this ticker'
     )
 
-    # Deltas (changes since previous day)
+    # Deltas (changes since previous hour)
     mentions_delta = models.IntegerField(
         default=0,
-        help_text='Change in total mentions since previous day'
+        help_text='Change in total mentions since previous hour'
     )
     posts_delta = models.IntegerField(
         default=0,
-        help_text='Change in number of posts since previous day'
+        help_text='Change in number of posts since previous hour'
     )
 
     class Meta:
         managed = False  # This is a materialized view, not a regular table
-        db_table = 'reddit_daily_ticker_aggregate'
-        ordering = ['-snapshot_date', '-total_mentions']
+        db_table = 'reddit_hourly_ticker_aggregate'
+        ordering = ['-snapshot_datetime', '-total_mentions']
         indexes = [
-            models.Index(fields=['snapshot_date', '-total_mentions']),
-            models.Index(fields=['stock', 'snapshot_date']),
+            models.Index(fields=['snapshot_datetime', '-total_mentions']),
+            models.Index(fields=['stock', 'snapshot_datetime']),
         ]
 
     def __str__(self):
-        return f"{self.stock.symbol} on {self.snapshot_date}: {self.total_mentions} mentions in {self.posts_count} posts"
+        return f"{self.stock.symbol} at {self.snapshot_datetime}: {self.total_mentions} mentions in {self.posts_count} posts"
 
     @classmethod
     def refresh(cls):
@@ -410,7 +414,7 @@ class DailyTickerAggregate(models.Model):
         from django.db import connection
 
         with connection.cursor() as cursor:
-            cursor.execute('REFRESH MATERIALIZED VIEW reddit_daily_ticker_aggregate')
+            cursor.execute('REFRESH MATERIALIZED VIEW reddit_hourly_ticker_aggregate')
 
 
 class PostQueue(models.Model):

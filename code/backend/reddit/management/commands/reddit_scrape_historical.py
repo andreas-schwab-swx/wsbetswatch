@@ -54,7 +54,7 @@ WORKFLOW OVERVIEW:
    - TICKER_THRESHOLD still applies (minimum 2 mentions)
 
 7. DATA REFRESH:
-   - Refreshes DailyTickerAggregate materialized view after processing
+   - Refreshes hourly ticker aggregate materialized view after processing
    - Ensures aggregated statistics include historical data
    - Runs before completing scrape run
 
@@ -132,7 +132,7 @@ class Command(BaseCommand):
             return
 
         # Create scrape run
-        scrape_run = create_scrape_run(time_window_days=365, min_score=10)
+        scrape_run = create_scrape_run()
         logger.info(f'Created scrape run: {scrape_run.run_id}')
         logger.info('=' * 80)
 
@@ -209,9 +209,9 @@ class Command(BaseCommand):
         logger.info('=' * 135)
 
         # Refresh materialized view before completing scrape run
-        logger.info('Refreshing daily ticker aggregate view...')
+        logger.info('Refreshing hourly ticker aggregate view...')
         refresh_ticker_aggregates()
-        logger.info('Daily ticker aggregate view refreshed')
+        logger.info('Hourly ticker aggregate view refreshed')
 
         # Complete scrape run
         complete_scrape_run(scrape_run, processed_count, 0, 'completed')
