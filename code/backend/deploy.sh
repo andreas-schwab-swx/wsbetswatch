@@ -40,11 +40,19 @@ fi
 echo "Activating virtual environment..."
 source "$DEPLOY_DIR/.venv/bin/activate"
 
+# Build static assets (compile SCSS/Bootstrap)
+echo "Building static assets..."
+cd "$APP_DIR"
+npm run build
+
 # Run database migrations
 echo "Running database migrations..."
-cd "$APP_DIR"
 python manage.py makemigrations
 python manage.py migrate
+
+# Collect static files
+echo "Collecting static files..."
+python manage.py collectstatic --no-input
 
 echo "Deployment completed successfully!"
 echo "==================================="
