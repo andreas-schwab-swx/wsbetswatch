@@ -5,7 +5,9 @@ Provides functions for aggregating ticker mention data from various
 sources and metrics for heatmap visualization.
 """
 from django.db.models import Sum, Q, F, Count
-from datetime import timedelta
+from django.db.models.functions import TruncDate, TruncHour
+from django.utils import timezone
+from datetime import timedelta, datetime
 from ..models import TickerMentionSnapshot
 from .heatmap_colors import get_heatmap_color_linear, get_heatmap_color_sqrt, get_heatmap_color_log_elastic
 
@@ -25,37 +27,129 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     Returns:
         dict: Contains dates, tickers, heatmap_data, and global_max
     """
-    # Get latest available date
+    # Get latest available snapshot
     latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
         return {
             'dates': [],
             'tickers': [],
             'heatmap_data': [],
-            'global_max': 0
+            'global_max': 0,
+            'date_columns': []
         }
 
-    end_date = latest_snapshot.snapshot_datetime
-    start_date = end_date - timedelta(days=days - 1)
+    # Get current timezone (set by TimezoneMiddleware from user's browser)
+    local_tz = timezone.get_current_timezone()
 
-    # Get all unique tickers in the date range
-    all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_datetime__gte=start_date,
-        snapshot_datetime__lte=end_date
-    ).values_list('stock__symbol', flat=True).distinct()
+    # Convert latest snapshot to local time
+    latest_local = timezone.localtime(latest_snapshot.snapshot_datetime, local_tz)
+    today_date = latest_local.date()
+    yesterday_date = today_date - timedelta(days=1)
 
-    # Get data for each ticker
+    # Calculate start date for daily data (2 days ago and earlier)
+    daily_start_date = today_date - timedelta(days=days - 1)
+
+    # Query 1: Hourly data for today and yesterday
+    today_start = timezone.make_aware(datetime.combine(today_date, datetime.min.time()), local_tz)
+    yesterday_start = timezone.make_aware(datetime.combine(yesterday_date, datetime.min.time()), local_tz)
+    tomorrow_start = timezone.make_aware(datetime.combine(today_date + timedelta(days=1), datetime.min.time()), local_tz)
+
+    hourly_snapshots = TickerMentionSnapshot.objects.filter(
+        snapshot_datetime__gte=yesterday_start,
+        snapshot_datetime__lt=tomorrow_start
+    ).annotate(
+        local_hour=TruncHour('snapshot_datetime', tzinfo=local_tz)
+    ).values('stock__symbol', 'local_hour').annotate(
+        posts_count=Count('post', distinct=True)
+    ).order_by('stock__symbol', 'local_hour')
+
+    # Query 2: Daily data for older dates
+    daily_snapshots = TickerMentionSnapshot.objects.filter(
+        snapshot_datetime__lt=yesterday_start
+    ).annotate(
+        local_date=TruncDate('snapshot_datetime', tzinfo=local_tz)
+    ).values('stock__symbol', 'local_date').annotate(
+        posts_count=Count('post', distinct=True)
+    ).order_by('stock__symbol', 'local_date')
+
+    # Build ticker_data dictionary with mixed hourly/daily keys
     ticker_data = {}
-    for ticker in all_tickers:
-        snapshots = TickerMentionSnapshot.objects.filter(
-            stock__symbol=ticker,
-            snapshot_datetime__gte=start_date,
-            snapshot_datetime__lte=end_date
-        ).values('snapshot_datetime').annotate(
-            posts_count=Count('post', distinct=True)
-        ).order_by('snapshot_datetime')
 
-        ticker_data[ticker] = {d['snapshot_datetime']: d['posts_count'] or 0 for d in snapshots}
+    # Add hourly data
+    for snapshot in hourly_snapshots:
+        ticker = snapshot['stock__symbol']
+        local_hour = snapshot['local_hour']
+        posts_count = snapshot['posts_count'] or 0
+
+        if ticker not in ticker_data:
+            ticker_data[ticker] = {}
+
+        ticker_data[ticker][local_hour] = posts_count
+
+    # Add daily data
+    for snapshot in daily_snapshots:
+        ticker = snapshot['stock__symbol']
+        local_date = snapshot['local_date']
+        posts_count = snapshot['posts_count'] or 0
+
+        if ticker not in ticker_data:
+            ticker_data[ticker] = {}
+
+        ticker_data[ticker][local_date] = posts_count
+
+    if not ticker_data:
+        return {
+            'dates': [],
+            'tickers': [],
+            'heatmap_data': [],
+            'global_max': 0,
+            'date_columns': []
+        }
+
+    # Build date_columns structure with hourly and daily columns
+    date_columns = []
+
+    # Add today (hourly column)
+    # Hours in descending order (newest first): 13, 12, 11, ..., 0
+    today_hours = latest_local.hour + 1  # Include current hour
+    date_columns.append({
+        'type': 'hourly',
+        'date': today_date,
+        'hours': today_hours,
+        'label': today_date.strftime('%m-%d'),
+        'keys': [today_start + timedelta(hours=h) for h in range(today_hours - 1, -1, -1)]
+    })
+
+    # Add yesterday (hourly column - always 24 hours)
+    # Hours in descending order (newest first): 23, 22, 21, ..., 0
+    date_columns.append({
+        'type': 'hourly',
+        'date': yesterday_date,
+        'hours': 24,
+        'label': yesterday_date.strftime('%m-%d'),
+        'keys': [yesterday_start + timedelta(hours=h) for h in range(23, -1, -1)]
+    })
+
+    # Add daily columns for older dates
+    for i in range(days - 2):
+        day_date = yesterday_date - timedelta(days=i + 1)
+        if day_date >= daily_start_date:
+            date_columns.append({
+                'type': 'daily',
+                'date': day_date,
+                'hours': 24,
+                'label': day_date.strftime('%m-%d'),
+                'keys': [day_date]
+            })
+
+    # Calculate column widths
+    total_units = (today_hours * 2) + (24 * 2) + (len(date_columns) - 2) * 24
+    for col in date_columns:
+        if col['type'] == 'hourly':
+            units = col['hours'] * 2
+        else:
+            units = 24
+        col['width'] = (units / total_units) * 100 if total_units > 0 else 0
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)
@@ -64,15 +158,79 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     if top_n:
         ticker_symbols = ticker_symbols[:top_n]
 
-    # Build heatmap structure using helper function
-    heatmap_data, global_max = build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode)
-    dates = [start_date + timedelta(days=i) for i in range(days)]
+    # Build heatmap data structure manually (can't use old helper)
+    color_func = {
+        'linear': get_heatmap_color_linear,
+        'sqrt': get_heatmap_color_sqrt,
+        'log_elastic': get_heatmap_color_log_elastic
+    }.get(color_mode, get_heatmap_color_log_elastic)
+
+    # Find global max
+    all_values = []
+    for data in ticker_data.values():
+        all_values.extend(data.values())
+    global_max = max(all_values) if all_values else 0
+
+    # Build heatmap rows (one row per date column)
+    heatmap_data = []
+    for col in date_columns:
+        row = {
+            'date': col['date'],
+            'type': col['type'],
+            'width': col['width'],
+            'label': col['label'],
+            'values': []
+        }
+
+        for ticker in ticker_symbols:
+            if col['type'] == 'hourly':
+                # For hourly columns, provide individual hour values
+                hourly_values = []
+                total_value = 0
+                num_hours = len(col['keys'])
+                hour_width = (100.0 / num_hours) if num_hours > 0 else 100.0
+
+                for key in col['keys']:
+                    value = ticker_data.get(ticker, {}).get(key, 0)
+                    total_value += value
+                    color_index = color_func(value, global_max)
+                    hourly_values.append({
+                        'hour': key.hour if hasattr(key, 'hour') else 0,
+                        'value': value,
+                        'color': color_index,
+                        'width': hour_width
+                    })
+
+                row['values'].append({
+                    'ticker': ticker,
+                    'mentions': total_value,
+                    'hourly_values': hourly_values,
+                    'color': color_func(total_value, global_max)  # Overall color for the day
+                })
+            else:
+                # For daily columns, sum all values
+                total_value = 0
+                for key in col['keys']:
+                    total_value += ticker_data.get(ticker, {}).get(key, 0)
+
+                color_index = color_func(total_value, global_max)
+                row['values'].append({
+                    'ticker': ticker,
+                    'mentions': total_value,
+                    'color': color_index
+                })
+
+        heatmap_data.append(row)
+
+    # Legacy dates list for compatibility
+    dates = [col['date'] for col in date_columns]
 
     return {
         'dates': dates,
         'tickers': ticker_symbols,
         'heatmap_data': heatmap_data,
-        'global_max': global_max
+        'global_max': global_max,
+        'date_columns': date_columns
     }
 
 
@@ -99,27 +257,47 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
             'global_max': 0
         }
 
-    end_date = latest_snapshot.snapshot_datetime
-    start_date = end_date - timedelta(days=days - 1)
+    # Get current timezone (set by TimezoneMiddleware from user's browser)
+    # Falls back to settings.TIME_ZONE if not set
+    local_tz = timezone.get_current_timezone()
 
-    # Get all unique tickers in the date range
-    all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_datetime__gte=start_date,
-        snapshot_datetime__lte=end_date
-    ).values_list('stock__symbol', flat=True).distinct()
+    # Get all data in ONE query (group by ticker and LOCAL date)
+    # TruncDate with tzinfo converts UTC timestamps to user's timezone before extracting date
+    snapshots = TickerMentionSnapshot.objects.annotate(
+        local_date=TruncDate('snapshot_datetime', tzinfo=local_tz)
+    ).values('stock__symbol', 'local_date').annotate(
+        mentions=Sum('post_mention_count') + Sum('comment_mention_count')
+    ).order_by('stock__symbol', 'local_date')
 
-    # Get all data for these tickers in date range (mentions per day)
+    # Build ticker_data dictionary from single query result
+    # Keys are now date objects in local timezone
     ticker_data = {}
-    for ticker in all_tickers:
-        snapshots = TickerMentionSnapshot.objects.filter(
-            stock__symbol=ticker,
-            snapshot_datetime__gte=start_date,
-            snapshot_datetime__lte=end_date
-        ).values('snapshot_datetime').annotate(
-            mentions=Sum('post_mention_count') + Sum('comment_mention_count')
-        ).order_by('snapshot_datetime')
+    for snapshot in snapshots:
+        ticker = snapshot['stock__symbol']
+        local_date = snapshot['local_date']
+        mentions = snapshot['mentions'] or 0
 
-        ticker_data[ticker] = {d['snapshot_datetime']: d['mentions'] or 0 for d in snapshots}
+        if ticker not in ticker_data:
+            ticker_data[ticker] = {}
+
+        ticker_data[ticker][local_date] = mentions
+
+    # Determine date range from actual data
+    if not ticker_data:
+        return {
+            'dates': [],
+            'tickers': [],
+            'heatmap_data': [],
+            'global_max': 0
+        }
+
+    # Get max date from ticker_data (already in local timezone)
+    all_dates = set()
+    for data in ticker_data.values():
+        all_dates.update(data.keys())
+
+    end_date = max(all_dates)
+    start_date = end_date - timedelta(days=days - 1)
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)
@@ -167,32 +345,50 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
             'global_max': 0
         }
 
-    end_date = latest_snapshot.snapshot_datetime
-    start_date = end_date - timedelta(days=days - 1)
+    # Get current timezone (set by TimezoneMiddleware from user's browser)
+    # Falls back to settings.TIME_ZONE if not set
+    local_tz = timezone.get_current_timezone()
 
-    # Get all unique tickers in the date range
-    all_tickers = TickerMentionSnapshot.objects.filter(
-        snapshot_datetime__gte=start_date,
-        snapshot_datetime__lte=end_date
-    ).values_list('stock__symbol', flat=True).distinct()
+    # Get all data in ONE query (group by ticker and LOCAL date)
+    # TruncDate with tzinfo converts UTC timestamps to user's timezone before extracting date
+    snapshots = TickerMentionSnapshot.objects.annotate(
+        local_date=TruncDate('snapshot_datetime', tzinfo=local_tz)
+    ).values('stock__symbol', 'local_date').annotate(
+        score_sum=Sum(
+            'post__snapshots__score',
+            filter=Q(post__snapshots__snapshot_datetime__date=F('local_date'))
+        )
+    ).order_by('stock__symbol', 'local_date')
 
-    # Get all data for these tickers in date range (score per day)
+    # Build ticker_data dictionary from single query result
+    # Keys are now date objects in local timezone
     ticker_data = {}
-    for ticker in all_tickers:
-        # Get sum of post scores per day for this ticker
-        # Only sum PostSnapshots from the same date
-        snapshots = TickerMentionSnapshot.objects.filter(
-            stock__symbol=ticker,
-            snapshot_datetime__gte=start_date,
-            snapshot_datetime__lte=end_date
-        ).values('snapshot_datetime').annotate(
-            score_sum=Sum(
-                'post__snapshots__score',
-                filter=Q(post__snapshots__snapshot_datetime=F('snapshot_datetime'))
-            )
-        ).order_by('snapshot_datetime')
+    for snapshot in snapshots:
+        ticker = snapshot['stock__symbol']
+        local_date = snapshot['local_date']
+        score_sum = snapshot['score_sum'] or 0
 
-        ticker_data[ticker] = {d['snapshot_datetime']: d['score_sum'] or 0 for d in snapshots}
+        if ticker not in ticker_data:
+            ticker_data[ticker] = {}
+
+        ticker_data[ticker][local_date] = score_sum
+
+    # Determine date range from actual data
+    if not ticker_data:
+        return {
+            'dates': [],
+            'tickers': [],
+            'heatmap_data': [],
+            'global_max': 0
+        }
+
+    # Get max date from ticker_data (already in local timezone)
+    all_dates = set()
+    for data in ticker_data.values():
+        all_dates.update(data.keys())
+
+    end_date = max(all_dates)
+    start_date = end_date - timedelta(days=days - 1)
 
     # Sort tickers by strategy
     ticker_symbols = sort_tickers_by_strategy(ticker_data, sort_by)

@@ -29,22 +29,20 @@ WORKFLOW OVERVIEW:
    - Fetches all comments for the post (max 1000)
    - Finds newest comment timestamp within first 1000 comments
    - Calculates: activity_days = (newest_comment - post_created) / 86400
-   - No artificial capping at this stage (can calculate > 7 days)
-   - BUT: Comments are only saved if within TRACKING_WINDOW_DAYS (7 days)
-   - AND: Snapshots are limited to 7 days by calculate_comment_distribution()
-   - Example: Post with comments over 60 days → only first 7 days processed
+   - Limits activity to TRACKING_WINDOW_HOURS (168 hours = 7 days)
+   - Example: Post with comments over 7 days → activity capped at 7 days
 
 4. SYNTHETIC "NOW" TIME:
-   - Instead of using today's date, calculates: now = post_created + activity_days
+   - Instead of using today's date, calculates: now = post_created + activity_hours
    - This ensures filters work correctly for historical posts
    - Example: Post created Jan 15, activity 5 days → now = Jan 20
    - Allows process_new_post() to create realistic synthetic snapshots
 
 5. SYNTHETIC SNAPSHOTS:
-   - process_new_post() creates snapshots based on post age
-   - Uses real comment timestamps to calculate activity distribution per day
-   - Score/comments distributed proportionally across active days
-   - Limited to TRACKING_WINDOW_DAYS (7 days) by calculate_comment_distribution()
+   - process_new_post() creates snapshots via create_post_snapshots()
+   - Uses real comment timestamps to calculate activity distribution per hour
+   - Score/comments distributed proportionally across active hours
+   - Limited to TRACKING_WINDOW_HOURS (168 hours = 7 days)
    - Marked with is_synthetic=True
 
 6. FILTERING:
@@ -71,8 +69,8 @@ Uses RedditScraperConfig for consistency with daily scraping:
 - MIN_SCORE = 1 (score per hour threshold)
 - MIN_COMMENTS = 0.5 (comments per hour threshold)
 - TICKER_THRESHOLD = 2 (minimum ticker mentions)
-- TRACKING_WINDOW_DAYS = 7 (snapshot limit)
-- DAY_START_HOUR = 9 (9:00 AM UTC boundary)
+- TRACKING_WINDOW_HOURS = 168 (7 days)
+- SMOOTHING_WINDOW_HOURS = 24 (1 day)
 """
 import logging
 from datetime import datetime, timedelta
@@ -90,15 +88,6 @@ from reddit.utils.scraping import (
 )
 
 logger = logging.getLogger('reddit')
-
-# Configure simple logging format for this command
-# Remove existing handlers to avoid duplicate output
-logger.handlers.clear()
-handler = logging.StreamHandler()
-handler.setFormatter(logging.Formatter('%(message)s'))
-logger.addHandler(handler)
-logger.setLevel(logging.INFO)
-logger.propagate = False
 
 
 class Command(BaseCommand):
@@ -174,26 +163,29 @@ class Command(BaseCommand):
             if comments_data:
                 # Find newest comment timestamp
                 newest_comment_time = max(comment['created_utc'] for comment in comments_data)
-                # Calculate activity duration in days (full duration, no capping for historical data)
-                activity_days = (newest_comment_time - post_time).total_seconds() / 86400
-                # Use at least 1 day if there are comments
-                activity_days = max(activity_days, 1.0)
+                # Calculate activity duration in hours
+                activity_hours = (newest_comment_time - post_time).total_seconds() / 3600
+                # Limit to TRACKING_WINDOW_HOURS (typically 168 hours = 7 days)
+                activity_hours = min(activity_hours, RedditScraperConfig.TRACKING_WINDOW_HOURS)
+                # Use at least 1 hour if there are comments
+                activity_hours = max(activity_hours, 1.0)
 
                 # Log activity period
                 logger.info(
                     f'  → {queue_post.reddit_id}: {len(comments_data)} comments, '
-                    f'activity: {activity_days:.2f} days, '
+                    f'activity: {activity_hours:.1f}h ({activity_hours/24:.1f}d), '
                     f'newest: {newest_comment_time.strftime("%Y-%m-%d %H:%M")}'
                 )
             else:
-                # No comments - use 1 day as minimum
-                activity_days = 1.0
-                logger.info(f'  → {queue_post.reddit_id}: no comments, using 1 day')
+                # No comments - use 1 hour as minimum
+                activity_hours = 1.0
+                logger.info(f'  → {queue_post.reddit_id}: no comments, using 1 hour')
 
             # Calculate synthetic "now" based on actual post activity period
-            now = post_time + timedelta(days=activity_days)
+            now = post_time + timedelta(hours=activity_hours)
 
             # Process new post (filter, analyze, save to database)
+            # process_new_post() will call create_post_snapshots() which creates hourly snapshots
             if process_new_post(praw_post, now, scrape_run):
                 processed_count += 1
                 # Mark as processed in queue

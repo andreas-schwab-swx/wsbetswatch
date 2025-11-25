@@ -11,325 +11,200 @@ import logging
 from datetime import timedelta
 from reddit.config import RedditScraperConfig
 from reddit.utils.save_models import save_post_snapshot, save_ticker_mention_snapshot
+from reddit.utils.datetime_helpers import get_full_hour, get_next_full_hour, timestamp_to_utc_datetime
 
 
 logger = logging.getLogger('reddit')
 
 
-def calculate_comment_distribution(comments_data, now, post_created_utc):
+def calculate_comment_distribution(from_datetime, to_datetime, comments_data):
     """
     Calculate comment distribution per hour based on comment timestamps.
 
     Comments are grouped by the hour they were posted in (rounded down to full hour),
     and distribution is calculated as percentage per hour.
 
-    Comments from the current incomplete hour are excluded from distribution.
-
     Args:
+        from_datetime: Start datetime (timezone-aware, rounded to hour)
+        to_datetime: End datetime (timezone-aware, rounded to hour)
         comments_data: List of comment dictionaries from get_comments_data()
-        now: Current datetime (timezone-aware)
-        post_created_utc: Post creation datetime (timezone-aware)
 
     Returns:
         tuple: (distribution, ignored_comments) where:
             - distribution: List of percentages per hour (e.g., [0.4, 0.4, 0.2])
-            - ignored_comments: Number of comments from current incomplete hour
+            - ignored_comments: Number of comments outside the time range
     """
     if not comments_data:
         return [], 0
 
-    # Round post creation UP to next full hour
-    # Example: Post at 02:07 -> start_hour = 03:00 (first complete hour after post creation)
-    # Example: Post at 02:00 -> start_hour = 03:00 (first complete hour after post creation)
-    start_hour = post_created_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    # Start hour is first hour after from_datetime (rounded up to next full hour)
+    start_hour = get_next_full_hour(from_datetime)
+    # End hour is to_datetime rounded down to full hour (exclude current incomplete hour)
+    end_hour = get_full_hour(to_datetime)
 
-    # Current hour (rounded down)
-    current_hour = now.replace(minute=0, second=0, microsecond=0)
+    # Count comments in range
+    comments_in_range = 0
+    for comment in comments_data:
+        comment_hour = get_full_hour(comment['created_utc'])
+        if start_hour <= comment_hour < end_hour:
+            comments_in_range += 1
 
-    # End hour is the earlier of:
-    # 1. Current hour (exclude incomplete hour)
-    # 2. start_hour + TRACKING_WINDOW_HOURS
-    window_end_hour = start_hour + timedelta(hours=RedditScraperConfig.TRACKING_WINDOW_HOURS)
-    end_hour = min(current_hour, window_end_hour)
+    if comments_in_range == 0:
+        return [], len(comments_data)
 
-    # Calculate total comments (all comments including ignored ones)
-    total_comments = len(comments_data)
-
-    # Count comments for each hour
+    # Count comments for each hour, only keeping hours with >= MIN_COMMENTS
     comments_per_hour = []
-    ignored_comments = 0
     hour_pointer = start_hour
 
-    while hour_pointer <= end_hour:
+    while hour_pointer < end_hour:
         counter = 0
         for comment in comments_data:
-            # Round comment time to full hour
-            comment_hour = comment['created_utc'].replace(minute=0, second=0, microsecond=0)
+            comment_hour = get_full_hour(comment['created_utc'])
             if comment_hour == hour_pointer:
                 counter += 1
 
-        # Add all hours to distribution (no minimum threshold)
-        comments_per_hour.append(counter)
+        # Only include hours with at least MIN_COMMENTS
+        if counter >= RedditScraperConfig.MIN_COMMENTS:
+            comments_per_hour.append(counter)
 
         hour_pointer += timedelta(hours=1)
 
-    # Add remaining comments (beyond end_hour) to ignored
-    counted_comments = sum(comments_per_hour) + ignored_comments
-    ignored_comments += total_comments - counted_comments
+    # Calculate ignored comments (outside time range + below threshold)
+    ignored_comments = len(comments_data) - sum(comments_per_hour)
 
-    if total_comments == 0:
+    # No valid hours after filtering
+    if not comments_per_hour:
         return [], ignored_comments
 
-    # Calculate distribution as percentages based on ALL comments
-    distribution = [count / total_comments for count in comments_per_hour]
-
-    # Remove trailing zeros (hours at the end with no activity)
-    while distribution and distribution[-1] == 0.0:
-        distribution.pop()
+    # Calculate distribution as percentages based on valid comments only
+    total_valid_comments = sum(comments_per_hour)
+    distribution = [count / total_valid_comments for count in comments_per_hour]
 
     return distribution, ignored_comments
 
 
-def calculate_comment_distribution_incremental(last_snapshot_datetime, current_hour, comments_data):
+def create_post_snapshots(now, praw_post, comments_data, from_datetime=None):
     """
-    Calculate comment distribution for missing hours between last snapshot and current scrape.
+    Calculate synthetic snapshot data for a post (without saving to database).
 
-    Similar to calculate_comment_distribution, but only for the time period between
-    last_snapshot_datetime and current_hour. Leading hours that don't meet criteria are included,
-    trailing zeros are removed.
+    This function calculates the snapshot data structure that can be validated
+    before committing to the database.
 
     Args:
-        last_snapshot_datetime: Datetime of last snapshot (datetime object, rounded to hour)
-        current_hour: Current scrape hour (datetime object, rounded to hour)
-        comments_data: List of comment dictionaries from get_comments_data()
-
-    Returns:
-        tuple: (distribution, ignored_comments) where:
-            - distribution: List of percentages per hour for missing period
-            - ignored_comments: Number of comments that don't meet criteria
-    """
-    if not comments_data:
-        return [], 0
-
-    # Start hour is hour after last snapshot
-    start_hour = last_snapshot_datetime + timedelta(hours=1)
-
-    # Calculate total comments in this period
-    counted_comments = 0
-    total_comments = 0
-
-    for comment in comments_data:
-        comment_hour = comment['created_utc'].replace(minute=0, second=0, microsecond=0)
-        if start_hour <= comment_hour <= current_hour:
-            counted_comments += 1
-        if start_hour <= comment_hour:
-            total_comments += 1
-
-    if counted_comments == 0:
-        return [], 0
-
-    # Count comments for each hour
-    comments_per_hour = []
-    hour_pointer = start_hour
-
-    while hour_pointer <= current_hour:
-        counter = 0
-        for comment in comments_data:
-            comment_hour = comment['created_utc'].replace(minute=0, second=0, microsecond=0)
-            if comment_hour == hour_pointer:
-                counter += 1
-
-        # Add all hours to distribution (no minimum threshold)
-        comments_per_hour.append(counter)
-
-        hour_pointer += timedelta(hours=1)
-
-    # Calculate ignored comments (all comments not in distribution)
-    ignored_comments = total_comments - sum(comments_per_hour)
-
-    # Calculate distribution as percentages based on total comments
-    distribution = [count / total_comments for count in comments_per_hour]
-
-    # Remove trailing zeros (hours at the end with no activity)
-    while distribution and distribution[-1] == 0.0:
-        distribution.pop()
-
-    return distribution, ignored_comments
-
-
-def create_post_snapshots(scrape_run, reddit_post, now, praw_post, comments_data):
-    """
-    Create synthetic snapshots for a post that spans multiple hours.
-
-    This function distributes metrics across the hours between post creation
-    and current scrape time, creating intermediate snapshots based on comment
-    distribution patterns.
-
-    Args:
-        scrape_run: ScrapeRun instance
-        reddit_post: RedditPost model instance
         now: Current datetime (timezone-aware)
         praw_post: Reddit post object from PRAW
         comments_data: List of comment dictionaries from get_comments_data()
+        from_datetime: Optional starting datetime (defaults to post.created_utc)
 
     Returns:
-        int: Number of snapshots created
+        tuple: (snapshot_list, distribution, ignored_comments) where:
+            - snapshot_list: List of tuples (snapshot_datetime, score, comments, upvote_ratio)
+            - distribution: List of hourly percentages
+            - ignored_comments: Number of comments outside time range
     """
+    # Use post creation time if no from_datetime specified
+    if from_datetime is None:
+        from_datetime = timestamp_to_utc_datetime(praw_post.created_utc)
+
     # Calculate comment distribution across hours
-    distribution, _ = calculate_comment_distribution(comments_data, now, reddit_post.created_utc)
+    distribution, ignored_comments = calculate_comment_distribution(from_datetime, now, comments_data)
 
     if not distribution:
         # No distribution - criteria not met
-        return 0
+        return [], [], ignored_comments
 
-    # Start hour is post creation rounded UP to next full hour
-    # Example: Post at 02:07 -> start_hour = 03:00 (first complete hour after post creation)
-    start_hour = reddit_post.created_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    # Start hour is from_datetime rounded UP to next full hour
+    start_hour = get_next_full_hour(from_datetime)
 
-    # Create snapshots for each hour based on distribution
-    snapshots_created = 0
+    # Build snapshot data list
+    snapshot_list = []
     cumulative_percentage = 0.0
 
     for hour_index, hourly_percentage in enumerate(distribution):
-        # Add hourly percentage to cumulative
         cumulative_percentage += hourly_percentage
-
-        # Calculate snapshot datetime (each full hour)
         snapshot_datetime = start_hour + timedelta(hours=hour_index)
 
         # Distribute metrics proportionally based on cumulative percentage
         estimated_score = int(praw_post.score * cumulative_percentage)
         estimated_comments = int(praw_post.num_comments * cumulative_percentage)
-        estimated_crossposts = int(praw_post.num_crossposts * cumulative_percentage)
 
-        # Create a mock object with estimated values for this snapshot
-        class SyntheticPost:
-            def __init__(self, score, num_comments, num_crossposts, upvote_ratio):
-                self.score = score
-                self.num_comments = num_comments
-                self.num_crossposts = num_crossposts
-                self.upvote_ratio = upvote_ratio
-
-        synthetic_post = SyntheticPost(
+        snapshot_list.append((
+            snapshot_datetime,
             estimated_score,
             estimated_comments,
-            estimated_crossposts,
             praw_post.upvote_ratio
-        )
+        ))
 
-        save_post_snapshot(scrape_run, reddit_post, snapshot_datetime, synthetic_post, is_synthetic=True)
-        snapshots_created += 1
-
-    return snapshots_created
+    return snapshot_list, distribution, ignored_comments
 
 
-def create_post_snapshots_incremental(scrape_run, reddit_post, last_snapshot_datetime, current_hour, praw_post, comments_data):
+def save_post_snapshots(scrape_run, reddit_post, snapshot_list):
     """
-    Create synthetic snapshots for missing hours between last snapshot and current scrape.
-
-    This function distributes metrics across the hours between the last snapshot
-    and current scrape time, creating intermediate snapshots based on comment
-    distribution patterns for the incremental period.
+    Save post snapshots to database from pre-calculated data.
 
     Args:
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
-        last_snapshot_datetime: Datetime of last snapshot (datetime object, rounded to hour)
-        current_hour: Current scrape hour (datetime object, rounded to hour)
-        praw_post: Reddit post object from PRAW
-        comments_data: List of comment dictionaries from get_comments_data()
+        snapshot_list: List of tuples (snapshot_datetime, score, comments, upvote_ratio)
 
     Returns:
-        tuple: (snapshots_created, distribution, ignored_comments) where:
-            - snapshots_created: Number of snapshots created
-            - distribution: List of percentages per hour
-            - ignored_comments: Number of comments that don't meet criteria
+        int: Number of snapshots saved
     """
-    # Calculate comment distribution for incremental period
-    distribution, ignored_comments = calculate_comment_distribution_incremental(last_snapshot_datetime, current_hour, comments_data)
+    snapshots_saved = 0
 
-    if not distribution:
-        # No distribution - criteria not met
-        return 0, [], ignored_comments
-
-    # Start hour is hour after last snapshot
-    start_hour = last_snapshot_datetime + timedelta(hours=1)
-
-    # Create snapshots for each hour based on distribution
-    snapshots_created = 0
-    cumulative_percentage = 0.0
-
-    for hour_index, hourly_percentage in enumerate(distribution):
-        # Add hourly percentage to cumulative
-        cumulative_percentage += hourly_percentage
-
-        # Calculate snapshot datetime (each full hour)
-        snapshot_datetime = start_hour + timedelta(hours=hour_index)
-
-        # Distribute metrics proportionally based on cumulative percentage
-        estimated_score = int(praw_post.score * cumulative_percentage)
-        estimated_comments = int(praw_post.num_comments * cumulative_percentage)
-        estimated_crossposts = int(praw_post.num_crossposts * cumulative_percentage)
-
-        # Create a mock object with estimated values for this snapshot
+    for snapshot_datetime, score, num_comments, upvote_ratio in snapshot_list:
+        # Create a mock object with snapshot values
         class SyntheticPost:
-            def __init__(self, score, num_comments, num_crossposts, upvote_ratio):
+            def __init__(self, score, num_comments, upvote_ratio):
                 self.score = score
                 self.num_comments = num_comments
-                self.num_crossposts = num_crossposts
                 self.upvote_ratio = upvote_ratio
 
-        synthetic_post = SyntheticPost(
-            estimated_score,
-            estimated_comments,
-            estimated_crossposts,
-            praw_post.upvote_ratio
-        )
-
+        synthetic_post = SyntheticPost(score, num_comments, upvote_ratio)
         save_post_snapshot(scrape_run, reddit_post, snapshot_datetime, synthetic_post, is_synthetic=True)
-        snapshots_created += 1
+        snapshots_saved += 1
 
-    return snapshots_created, distribution, ignored_comments
+    return snapshots_saved
 
 
-def create_ticker_mention_snapshots(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, comments_data):
+def create_ticker_mention_snapshots(now, praw_post, ticker_post_mentions, ticker_comments_mentions, comments_data, from_datetime=None):
     """
-    Create synthetic ticker mention snapshots for a post that spans multiple hours.
+    Calculate synthetic ticker mention snapshot data (without saving to database).
 
-    This function distributes ticker mention metrics across the hours between post creation
-    and current scrape time, creating intermediate snapshots based on comment distribution.
+    This function calculates the ticker snapshot data structure that can be validated
+    before committing to the database.
 
     Args:
-        scrape_run: ScrapeRun instance
-        reddit_post: RedditPost model instance
         now: Current datetime (timezone-aware)
+        praw_post: Reddit post object from PRAW
         ticker_post_mentions: Dict of {ticker_symbol: count} for post mentions
         ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions
         comments_data: List of comment dictionaries from get_comments_data()
+        from_datetime: Optional starting datetime (defaults to post.created_utc)
 
     Returns:
-        int: Number of snapshots created
+        List of tuples (snapshot_datetime, post_mentions_dict, comment_mentions_dict) or empty list
     """
+    # Use post creation time if no from_datetime specified
+    if from_datetime is None:
+        from_datetime = timestamp_to_utc_datetime(praw_post.created_utc)
+
     # Calculate comment distribution across hours
-    distribution, _ = calculate_comment_distribution(comments_data, now, reddit_post.created_utc)
+    distribution, ignored_comments = calculate_comment_distribution(from_datetime, now, comments_data)
 
     if not distribution:
         # No comments or no distribution - criteria not met
-        return 0
+        return []
 
-    # Start hour is post creation rounded UP to next full hour
-    # Example: Post at 02:07 -> start_hour = 03:00 (first complete hour after post creation)
-    start_hour = reddit_post.created_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    # Start hour is from_datetime rounded UP to next full hour
+    start_hour = get_next_full_hour(from_datetime)
 
-    # Create snapshots for each hour based on distribution
-    snapshots_created = 0
+    # Build ticker snapshot data list
+    ticker_snapshot_list = []
     cumulative_percentage = 0.0
 
     for hour_index, hourly_percentage in enumerate(distribution):
-        # Add hourly percentage to cumulative
         cumulative_percentage += hourly_percentage
-
-        # Calculate snapshot datetime (each full hour)
         snapshot_datetime = start_hour + timedelta(hours=hour_index)
 
         # Distribute ticker mention counts proportionally based on cumulative percentage
@@ -341,77 +216,38 @@ def create_ticker_mention_snapshots(scrape_run, reddit_post, now, ticker_post_me
             for ticker, count in ticker_comments_mentions.items()
         }
 
-        save_ticker_mention_snapshot(
-            scrape_run,
-            reddit_post,
+        ticker_snapshot_list.append((
             snapshot_datetime,
             synthetic_ticker_post_mentions,
-            synthetic_ticker_comments_mentions,
-            is_synthetic=True
-        )
-        snapshots_created += 1
+            synthetic_ticker_comments_mentions
+        ))
 
-    return snapshots_created
+    return ticker_snapshot_list
 
 
-def create_ticker_mention_snapshots_incremental(scrape_run, reddit_post, last_snapshot_datetime, current_hour, ticker_post_mentions, ticker_comments_mentions, comments_data):
+def save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list):
     """
-    Create synthetic ticker mention snapshots for missing hours between last snapshot and current scrape.
-
-    This function distributes ticker mention metrics across the hours between the last snapshot
-    and current scrape time, creating intermediate snapshots based on comment distribution
-    patterns for the incremental period.
+    Save ticker mention snapshots to database from pre-calculated data.
 
     Args:
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
-        last_snapshot_datetime: Datetime of last snapshot (datetime object, rounded to hour)
-        current_hour: Current scrape hour (datetime object, rounded to hour)
-        ticker_post_mentions: Dict of {ticker_symbol: count} for post mentions
-        ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions
-        comments_data: List of comment dictionaries from get_comments_data()
+        ticker_snapshot_list: List of tuples (snapshot_datetime, post_mentions_dict, comment_mentions_dict)
 
     Returns:
-        int: Number of snapshots created
+        int: Number of snapshots saved
     """
-    # Calculate comment distribution for incremental period
-    distribution, ignored_comments = calculate_comment_distribution_incremental(last_snapshot_datetime, current_hour, comments_data)
+    snapshots_saved = 0
 
-    if not distribution:
-        # No distribution - criteria not met
-        return 0
-
-    # Start hour is hour after last snapshot
-    start_hour = last_snapshot_datetime + timedelta(hours=1)
-
-    # Create snapshots for each hour based on distribution
-    snapshots_created = 0
-    cumulative_percentage = 0.0
-
-    for hour_index, hourly_percentage in enumerate(distribution):
-        # Add hourly percentage to cumulative
-        cumulative_percentage += hourly_percentage
-
-        # Calculate snapshot datetime (each full hour)
-        snapshot_datetime = start_hour + timedelta(hours=hour_index)
-
-        # Distribute ticker mention counts proportionally based on cumulative percentage
-        # Post mentions are constant (appear in post title/content)
-        # Comment mentions increase based on comment distribution
-        synthetic_ticker_post_mentions = ticker_post_mentions.copy()
-        synthetic_ticker_comments_mentions = {
-            ticker: int(count * cumulative_percentage)
-            for ticker, count in ticker_comments_mentions.items()
-        }
-
+    for snapshot_datetime, post_mentions, comment_mentions in ticker_snapshot_list:
         save_ticker_mention_snapshot(
             scrape_run,
             reddit_post,
             snapshot_datetime,
-            synthetic_ticker_post_mentions,
-            synthetic_ticker_comments_mentions,
+            post_mentions,
+            comment_mentions,
             is_synthetic=True
         )
-        snapshots_created += 1
+        snapshots_saved += 1
 
-    return snapshots_created
+    return snapshots_saved

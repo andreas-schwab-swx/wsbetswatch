@@ -55,19 +55,35 @@
     <div class="table-responsive overflow-y-hidden">
         <table class="table table-bordered table-sm heatmap-table">
         <thead>
-            <tr style="min-width: 80px;">
-                <th>Date</th>
-                {% for ticker in tickers %}
-                <th>{{ ticker }}</th>
+            <tr>
+                <th style="min-width: 80px;">Ticker</th>
+                {% for row in heatmap_data %}
+                <th style="width: {{ row.width }}%;">{{ row.label }}</th>
                 {% endfor %}
             </tr>
         </thead>
         <tbody>
-            {% for row in heatmap_data %}
+            {% for ticker in tickers %}
             <tr>
-                <td>{{ row.date|date:"m-d" }}</td>
-                {% for value in row.values %}
-                <td class="bg-heatmap-{{ value.color }}{% if value.color >= 18 %} text-white{% endif %}">{{ value.mentions }}</td>
+                <td><strong>{{ ticker }}</strong></td>
+                {% for row in heatmap_data %}
+                    {% for value in row.values %}
+                        {% if value.ticker == ticker %}
+                            {% if row.type == 'hourly' %}
+                <td style="width: {{ row.width }}%; padding: 0;">
+                    <table class="table table-sm table-borderless mb-0" style="table-layout: fixed;">
+                        <tr>
+                            {% for hour_data in value.hourly_values %}
+                            <td class="bg-heatmap-{{ hour_data.color }}{% if hour_data.color >= 18 %} text-white{% endif %}" style="width: {{ hour_data.width }}%; font-size: 0.75rem; padding: 2px;">{{ hour_data.value }}</td>
+                            {% endfor %}
+                        </tr>
+                    </table>
+                </td>
+                            {% else %}
+                <td class="bg-heatmap-{{ value.color }}{% if value.color >= 18 %} text-white{% endif %}" style="width: {{ row.width }}%;">{{ value.mentions }}</td>
+                            {% endif %}
+                        {% endif %}
+                    {% endfor %}
                 {% endfor %}
             </tr>
             {% endfor %}

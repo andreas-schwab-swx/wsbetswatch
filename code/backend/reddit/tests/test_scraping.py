@@ -363,14 +363,14 @@ class ProcessNewPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = 0  # No completed hours
-        mock_create_ticker_snapshots.return_value = 0  # No completed hours
+        mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hours
+        mock_create_ticker_snapshots.return_value = (0, [], 0)  # No completed hours
 
         # Execute
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         # Verify
-        self.assertTrue(result)
+        self.assertFalse(result)  # No snapshots created means False
         mock_save_post.assert_called_once()
         mock_save_comments.assert_called_once()
         mock_create_post_snapshots.assert_called_once()
@@ -464,8 +464,8 @@ class ProcessNewPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = 5
-        mock_create_ticker_snapshots.return_value = 5
+        mock_create_post_snapshots.return_value = (5, [0.4, 0.4, 0.2], 0)
+        mock_create_ticker_snapshots.return_value = (5, [0.4, 0.4, 0.2], 0)
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
@@ -494,12 +494,12 @@ class ProcessNewPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = 0  # No completed hours
-        mock_create_ticker_snapshots.return_value = 0  # No completed hours
+        mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hours
+        mock_create_ticker_snapshots.return_value = (0, [], 0)  # No completed hours
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertTrue(result)
+        self.assertFalse(result)  # Should return False when no snapshots created
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
 
@@ -526,8 +526,8 @@ class ProcessNewPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = 1  # 1 snapshot for 11:00
-        mock_create_ticker_snapshots.return_value = 1
+        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot for 11:00
+        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
 
         result = process_new_post(mock_post, test_now, self.scrape_run)
 
@@ -570,7 +570,7 @@ class ProcessExistingPostTest(TestCase):
        - Test: test_skip_low_delta_comments
 
     5. No snapshots created (no completed hours with activity)
-       - create_post_snapshots_incremental() → snapshots_count = 0
+       - create_post_snapshots() → snapshots_count = 0
        - Return: False
        - Test: Implicitly tested by other tests
 
@@ -579,21 +579,21 @@ class ProcessExistingPostTest(TestCase):
     6. Last snapshot 1h ago, ONE completed hour
        - Last snapshot: 13:00, Scraping: 14:15, current_hour: 14:00
        - Completed hour: 14:00 (13:00-14:00 is completed!)
-       - create_post_snapshots_incremental() → 1 snapshot for 14:00
+       - create_post_snapshots() → 1 snapshot for 14:00
        - Return: True
        - Test: test_create_snapshot_for_active_post
 
     7. Last snapshot 1h ago, NO new completed hour
        - Last snapshot: 14:00, Scraping: 14:xx, current_hour: 14:00
        - No new completed hour (14:00-14:59 still running)
-       - create_post_snapshots_incremental() → 0 snapshots
+       - create_post_snapshots() → 0 snapshots
        - Return: False (due to snapshots_count = 0)
        - Test: test_skip_no_new_completed_hour
 
     8. Last snapshot >1h ago, MULTIPLE completed hours
        - Last snapshot: 10:00, Scraping: 15:05, current_hour: 15:00
        - Completed hours: 11:00, 12:00, 13:00, 14:00, 15:00
-       - create_post_snapshots_incremental() → 5 snapshots
+       - create_post_snapshots() → 5 snapshots
        - Return: True
        - Test: test_create_virtual_snapshots_for_multi_hour_gap
 
@@ -646,8 +646,8 @@ class ProcessExistingPostTest(TestCase):
 
         return mock_post
 
-    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
-    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -661,7 +661,7 @@ class ProcessExistingPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
         mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
-        mock_create_ticker_snapshots.return_value = 1
+        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
@@ -735,8 +735,8 @@ class ProcessExistingPostTest(TestCase):
         self.assertFalse(result)
         mock_get_comments.assert_not_called()
 
-    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
-    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -790,8 +790,8 @@ class ProcessExistingPostTest(TestCase):
         # Should return False - post not popular anymore
         self.assertFalse(result)
 
-    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
-    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -819,8 +819,8 @@ class ProcessExistingPostTest(TestCase):
         # Should return False - no new completed hour
         self.assertFalse(result)
 
-    @patch('reddit.utils.scraping.create_ticker_mention_snapshots_incremental')
-    @patch('reddit.utils.scraping.create_post_snapshots_incremental')
+    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
     @patch('reddit.utils.scraping.save_post')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -861,7 +861,7 @@ class ProcessExistingPostTest(TestCase):
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
         mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
-        mock_create_ticker_snapshots.return_value = 1
+        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 

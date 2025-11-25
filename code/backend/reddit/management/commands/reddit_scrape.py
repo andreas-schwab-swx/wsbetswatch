@@ -16,14 +16,13 @@ WORKFLOW OVERVIEW:
    - Processes posts through process_new_post():
      * Post age > 1 hour: Creates synthetic snapshots over post lifetime
      * Post age ≤ 1 hour: Creates single real snapshot
-   - Skips posts already in database (handled by track_existing_posts)
+   - Skips posts already in database (handled by scrape_existing_posts)
 
-2. TRACK EXISTING POSTS (last TRACKING_WINDOW_HOURS)
+2. SCRAPE EXISTING POSTS (last TRACKING_WINDOW_HOURS)
    - Fetches existing posts from database within the tracking window
    - Checks if snapshot for current hour already exists (skip if yes)
    - Calculates delta from last snapshot
    - Filters: MIN_SCORE and MIN_COMMENTS per hour since last snapshot
-   - SMOOTHING_WINDOW_HOURS fallback: If activity insufficient, checks last 12h average
    - Creates new snapshot if activity threshold met:
      * Snapshot delta > 1 hour AND has new comments: Creates incremental synthetic snapshots
      * Snapshot delta = 1 hour: Creates single real snapshot
@@ -51,7 +50,6 @@ WORKFLOW OVERVIEW:
        - Distributes NEW score/comments over missing hours since last snapshot
        - Uses NEW comment timestamps for incremental distribution
        - Example: Last snapshot 3h ago, 10 new comments → distributes over 3 hours
-       - SMOOTHING_WINDOW_HOURS: Falls back to 12h average if hourly activity insufficient
        - If no new comments over multiple hours → post skipped (no longer popular)
        - Marked with is_synthetic=True
 
@@ -65,7 +63,6 @@ CONFIGURATION:
 All configuration from RedditScraperConfig:
 - TIME_WINDOW_HOURS = 72 (new post fetch window, ~3 days)
 - TRACKING_WINDOW_HOURS = 168 (maximum tracking duration, ~7 days)
-- SMOOTHING_WINDOW_HOURS = 12 (fallback window for activity calculation)
 - MIN_SCORE = 5 (score per hour threshold)
 - MIN_COMMENTS = 3 (comments per hour threshold)
 - TICKER_THRESHOLD = 2 (minimum ticker mentions)
@@ -76,6 +73,7 @@ from datetime import timezone as dt_timezone
 from django.core.management.base import BaseCommand
 from reddit.models import RedditPost
 from reddit.config import RedditScraperConfig
+from reddit.utils.datetime_helpers import get_full_hour
 from reddit.utils.scraping import (
     create_scrape_run,
     complete_scrape_run,
@@ -87,15 +85,6 @@ from reddit.utils.scraping import (
 
 logger = logging.getLogger('reddit')
 
-# Configure simple logging format for this command
-# Remove existing handlers to avoid duplicate output
-logger.handlers.clear()
-handler = logging.StreamHandler()
-handler.setFormatter(logging.Formatter('%(message)s'))
-logger.addHandler(handler)
-logger.setLevel(logging.INFO)
-logger.propagate = False
-
 
 class Command(BaseCommand):
     help = 'Hourly Reddit scraping for r/wallstreetbets ticker mentions'
@@ -103,7 +92,6 @@ class Command(BaseCommand):
     # Import configuration from central config
     TIME_WINDOW_HOURS = RedditScraperConfig.TIME_WINDOW_HOURS
     TRACKING_WINDOW_HOURS = RedditScraperConfig.TRACKING_WINDOW_HOURS
-    SMOOTHING_WINDOW_HOURS = RedditScraperConfig.SMOOTHING_WINDOW_HOURS
     MIN_SCORE = RedditScraperConfig.MIN_SCORE
     MIN_COMMENTS = RedditScraperConfig.MIN_COMMENTS
     TICKER_THRESHOLD = RedditScraperConfig.TICKER_THRESHOLD
@@ -132,7 +120,7 @@ class Command(BaseCommand):
         try:
             # Scrape posts and collect metrics
             posts_count, comments_count = self.scrape_new_posts(scrape_run)
-            posts_count, comments_count = self.track_existing_posts(scrape_run)
+            posts_count, comments_count = self.scrape_existing_posts(scrape_run)
 
             # Refresh materialized view before completing scrape run
             logger.info('Refreshing hourly ticker aggregate view...')
@@ -146,7 +134,6 @@ class Command(BaseCommand):
             logger.error(f'Scrape in reddit_scrape failed: {e}')
             complete_scrape_run(scrape_run, 0, 0, 'failed')
             return
-
 
 
     def scrape_new_posts(self, scrape_run):
@@ -167,9 +154,6 @@ class Command(BaseCommand):
         """
         # Initialize counters
         now = datetime.now(dt_timezone.utc)
-
-        # Current hour start (e.g., 14:00:00) - posts from this hour are excluded
-        current_hour = now.replace(minute=0, second=0, microsecond=0)
 
         # Time threshold: TIME_WINDOW_HOURS (72h) ago
         time_threshold = now - timedelta(hours=self.TIME_WINDOW_HOURS)
@@ -201,12 +185,7 @@ class Command(BaseCommand):
                 logger.info(f'Reached time threshold ({self.TIME_WINDOW_HOURS}h) after {posts_count} processed posts')
                 break
 
-            # Skip posts from current hour (belong to next scrape)
-            if post_time >= current_hour:
-                posts_ignored_count += 1
-                continue
-
-            # Process post (check thresholds, analyze, save to database)
+            # Process post (all filtering and logging happens in process_new_post)
             if process_new_post(praw_post, now, scrape_run):
                 posts_count += 1
             else:
@@ -219,9 +198,9 @@ class Command(BaseCommand):
         return posts_count, comments_count
 
 
-    def track_existing_posts(self, scrape_run):
+    def scrape_existing_posts(self, scrape_run):
         """
-        Track existing posts not older than TRACKING_WINDOW_HOURS (168h = 7 days) that are still active.
+        Scrape existing posts not older than TRACKING_WINDOW_HOURS (168h = 7 days) that are still active.
 
         Checks all posts in database and creates hourly snapshots if they meet activity threshold.
         Only posts with sufficient activity since last snapshot are tracked.

@@ -23,19 +23,13 @@ class RedditScraperConfig:
     2. EXISTING POSTS (in DB):
        - Track posts up to TRACKING_WINDOW_HOURS (168h = 7 days) old
        - Create hourly snapshots when activity detected
-       - Activity calculated over last SMOOTHING_WINDOW_HOURS (12h)
+       - Activity calculated: score/comments delta since last snapshot
        - Continue tracking while MIN_SCORE and MIN_COMMENTS thresholds are met
-
-    3. ACTIVITY CALCULATION:
-       - New posts: Total score/comments divided by hours since creation
-       - Existing posts: Score/comments delta over last SMOOTHING_WINDOW_HOURS
-       - SMOOTHING_WINDOW_HOURS reduces short-term fluctuations (day/night cycles)
     """
 
     # Time windows
     TIME_WINDOW_HOURS = 72      # Fetch posts from last N hours (3 days)
     TRACKING_WINDOW_HOURS = 168 # Maximum age to track existing posts (7 days)
-    SMOOTHING_WINDOW_HOURS = 12 # Calculate activity over this period (smoothing)
 
     # Activity thresholds (per hour)
     MIN_SCORE = 5               # Minimum score per hour

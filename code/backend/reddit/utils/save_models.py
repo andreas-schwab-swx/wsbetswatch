@@ -7,9 +7,9 @@ Database persistence functions for Reddit models.
 Provides functions to save Reddit posts, comments, and snapshots to the database.
 """
 import logging
-from datetime import datetime, timedelta
-from datetime import timezone as dt_timezone
+from datetime import timedelta
 from reddit.models import RedditPost, RedditComment, PostSnapshot, TickerMentionSnapshot
+from reddit.utils.datetime_helpers import get_full_hour, timestamp_to_utc_datetime
 
 logger = logging.getLogger('reddit')
 
@@ -25,7 +25,7 @@ def save_post(praw_post, scrape_run):
     Returns:
         RedditPost: Saved post instance
     """
-    post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
+    post_time = timestamp_to_utc_datetime(praw_post.created_utc)
 
     reddit_post, created = RedditPost.objects.update_or_create(
         reddit_id=praw_post.id,
@@ -35,6 +35,7 @@ def save_post(praw_post, scrape_run):
             'content': praw_post.selftext,
             'author': str(praw_post.author) if praw_post.author else '[deleted]',
             'stickied': praw_post.stickied,
+            'crosspost_count': praw_post.num_crossposts,
             'locked': praw_post.locked,
             'distinguished': praw_post.distinguished,
             'created_utc': post_time,
@@ -42,10 +43,10 @@ def save_post(praw_post, scrape_run):
         }
     )
 
-    if created:
-        logger.debug(f'Created post: {praw_post.id}')
-    else:
-        logger.debug(f'Updated post: {praw_post.id}')
+    # if created:
+    #     logger.debug(f'Created post: {praw_post.id}')
+    # else:
+    #     logger.debug(f'Updated post: {praw_post.id}')
 
     return reddit_post
 
@@ -86,7 +87,7 @@ def save_comments(comments_data, reddit_post, scrape_run):
         )
         comments_saved += 1
 
-    logger.debug(f'Saved {comments_saved} comments for post {reddit_post.reddit_id}')
+    #logger.debug(f'Saved {comments_saved} comments for post {reddit_post.reddit_id}')
     return comments_saved
 
 
@@ -105,7 +106,7 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
         PostSnapshot: Saved snapshot instance
     """
     # Round to full hour
-    snapshot_datetime = now.replace(minute=0, second=0, microsecond=0)
+    snapshot_datetime = get_full_hour(now)
 
     # Get previous snapshot for delta calculation
     previous_snapshot = PostSnapshot.objects.filter(
@@ -117,13 +118,11 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
     if previous_snapshot:
         score_delta = praw_post.score - previous_snapshot.score
         comments_delta = praw_post.num_comments - previous_snapshot.comments_count
-        crosspost_delta = praw_post.num_crossposts - previous_snapshot.crosspost_count
         upvote_ratio_delta = praw_post.upvote_ratio - previous_snapshot.upvote_ratio
     else:
         # First snapshot - all values are deltas from 0
         score_delta = praw_post.score
         comments_delta = praw_post.num_comments
-        crosspost_delta = praw_post.num_crossposts
         upvote_ratio_delta = praw_post.upvote_ratio
 
     snapshot, created = PostSnapshot.objects.update_or_create(
@@ -133,17 +132,15 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
             'scrape_run': scrape_run,
             'score': praw_post.score,
             'comments_count': praw_post.num_comments,
-            'crosspost_count': praw_post.num_crossposts,
             'upvote_ratio': praw_post.upvote_ratio,
             'score_delta': score_delta,
             'comments_delta': comments_delta,
-            'crosspost_delta': crosspost_delta,
             'upvote_ratio_delta': upvote_ratio_delta,
             'is_synthetic': is_synthetic,
         }
     )
 
-    logger.debug(f'{"Created" if created else "Updated"} snapshot for post {reddit_post.reddit_id} at {snapshot_datetime}')
+    #logger.debug(f'{"Created" if created else "Updated"} snapshot for post {reddit_post.reddit_id} at {snapshot_datetime}')
     return snapshot
 
 
@@ -168,7 +165,7 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_menti
     from stocks.models import Stock
 
     # Round to full hour
-    snapshot_datetime = now.replace(minute=0, second=0, microsecond=0)
+    snapshot_datetime = get_full_hour(now)
     snapshots_created = 0
 
     # Get all unique tickers from both dicts
@@ -234,7 +231,7 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_menti
         )
 
         total_mentions = post_mention_count + comment_mention_count
-        logger.debug(f'{"Created" if created else "Updated"} ticker mention snapshot for {stock.symbol} in post {reddit_post.reddit_id} at {snapshot_datetime}: {total_mentions} mentions')
+        #logger.debug(f'{"Created" if created else "Updated"} ticker mention snapshot for {stock.symbol} in post {reddit_post.reddit_id} at {snapshot_datetime}: {total_mentions} mentions')
         snapshots_created += 1
 
     return snapshots_created

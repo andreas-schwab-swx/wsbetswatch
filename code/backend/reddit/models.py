@@ -97,6 +97,10 @@ class RedditPost(models.Model):
         default=False,
         help_text='Whether post is pinned by moderator'
     )
+    crosspost_count = models.IntegerField(
+        default=0,
+        help_text='Number of times this post has been crossposted to other subreddits'
+    )
     locked = models.BooleanField(
         default=False,
         help_text='Whether comments are disabled'
@@ -219,10 +223,6 @@ class PostSnapshot(models.Model):
         default=0,
         help_text='Number of comments at snapshot time'
     )
-    crosspost_count = models.IntegerField(
-        default=0,
-        help_text='Number of times this post was crossposted'
-    )
     upvote_ratio = models.FloatField(
         default=0.0,
         help_text='Upvote ratio (0.0 to 1.0) at snapshot time'
@@ -236,10 +236,6 @@ class PostSnapshot(models.Model):
     comments_delta = models.IntegerField(
         default=0,
         help_text='Change in comments since previous snapshot'
-    )
-    crosspost_delta = models.IntegerField(
-        default=0,
-        help_text='Change in crossposts since previous snapshot'
     )
     upvote_ratio_delta = models.FloatField(
         default=0.0,

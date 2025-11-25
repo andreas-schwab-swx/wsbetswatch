@@ -28,18 +28,18 @@ else
 
     # Generate certificates for localhost and other domains
     mkcert -key-file ${KEY_FILE} -cert-file ${CERT_FILE} \
-        # Local ip addresses
         localhost 127.0.0.1 192.168.0.1 192.168.0.101 \
-        # AdHoc alias ip addresses
         192.168.1.88 192.168.2.1 \
-        # Tailscale ip address
         100.91.223.62 \
-        # ipv6
          ::1 \
-         # Hostnames in /etc/hosts
-         wsbetswatch-django.local \
-         pgadmin.wsbetswatch-django.local \
-         code-server.wsbetswatch-django.local
+         wsbetswatch.local \
+         pgadmin.wsbetswatch.local \
+         code-server.wsbetswatch.local
+        # Local ip addresses
+        # AdHoc alias ip addresses
+        # Tailscale ip address
+        # ipv6
+        # Hostnames in /etc/hosts
 
     echo "Certificates generated successfully."
 

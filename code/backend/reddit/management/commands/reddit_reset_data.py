@@ -79,11 +79,11 @@ class Command(BaseCommand):
         logger.info('Deleting all scrape runs...')
         ScrapeRun.objects.all().delete()
 
-        logger.info('Deleting post queue...')
-        PostQueue.objects.all().delete()
+        #logger.info('Deleting post queue...')
+        #PostQueue.objects.all().delete()
 
-        logger.info('Deleting all stocks...')
-        Stock.objects.all().delete()
+        #logger.info('Deleting all stocks...')
+        #Stock.objects.all().delete()
 
         logger.info('Data deletion completed')
 

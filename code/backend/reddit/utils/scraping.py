@@ -8,6 +8,7 @@ Provides reusable functions for Reddit API initialization, scrape run management
 and post saving that are shared across multiple scraping commands.
 """
 import logging
+from tarfile import data_filter
 import praw
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
@@ -16,8 +17,13 @@ from django.utils import timezone
 from reddit.models import ScrapeRun, RedditPost, PostSnapshot, HourlyTickerAggregate
 from reddit.config import RedditScraperConfig
 from reddit.utils.ticker import get_post_ticker_mentions
-from reddit.utils.save_models import save_post, save_comments, save_post_snapshot, save_ticker_mention_snapshot
-from reddit.utils.scraping_virtual import create_post_snapshots, create_ticker_mention_snapshots, calculate_comment_distribution, create_post_snapshots_incremental, create_ticker_mention_snapshots_incremental
+from reddit.utils.save_models import save_post, save_comments
+from reddit.utils.datetime_helpers import get_full_hour, timestamp_to_utc_datetime
+from reddit.utils.scraping_virtual import (
+    create_post_snapshots, create_ticker_mention_snapshots,
+    save_post_snapshots, save_ticker_mention_snapshots
+)
+from reddit.utils.logging_helpers import log_post_skip, log_post_accept, log_scraping_header, remove_emojis
 
 logger = logging.getLogger('reddit')
 
@@ -42,7 +48,6 @@ def create_scrape_run():
     config = {
         'time_window_hours': RedditScraperConfig.TIME_WINDOW_HOURS,
         'tracking_window_hours': RedditScraperConfig.TRACKING_WINDOW_HOURS,
-        'smoothing_window_hours': RedditScraperConfig.SMOOTHING_WINDOW_HOURS,
         'min_score': RedditScraperConfig.MIN_SCORE,
         'min_comments': RedditScraperConfig.MIN_COMMENTS,
         'ticker_threshold': RedditScraperConfig.TICKER_THRESHOLD,
@@ -127,71 +132,82 @@ def process_new_post(praw_post, now, scrape_run):
     Returns:
         bool: True if post was processed and saved, False if filtered out
     """
-    # Check if post already exists (existing posts are handled elsewhere)
-    existing_post = RedditPost.objects.filter(reddit_id=praw_post.id).first()
-    if existing_post:
-        # Existing post - skip here, will be handled by track_existing_posts()
-        return False
-
-    post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
-
-    # Calculate post age in hours
+    post_time = timestamp_to_utc_datetime(praw_post.created_utc)
     post_age_hours = (now - post_time).total_seconds() / 3600
 
-    # Skip posts with less than MIN_SCORE per hour
-    if praw_post.score < post_age_hours * RedditScraperConfig.MIN_SCORE:
+    # -- 1 -- Check if post already exists (existing posts are handled in process_existing_post)
+    existing_post = RedditPost.objects.filter(reddit_id=praw_post.id).first()
+    if existing_post:
+        log_post_skip(1, praw_post, post_age_hours)
         return False
 
-    # Skip posts with less than MIN_COMMENTS per hour
-    if praw_post.num_comments < post_age_hours * RedditScraperConfig.MIN_COMMENTS:
+    # -- 2 -- Only process posts created in the PREVIOUS hour
+    # But it can be that the post is very new, if we scrape at 10:05 and the post has been created at 9:55
+    current_hour = get_full_hour(now)
+    post_created_hour = get_full_hour(post_time)
+
+    if post_created_hour >= current_hour:
+        log_post_skip(2, praw_post, post_age_hours)
         return False
+
+    # -- 4 -- Skip posts with less than MIN_COMMENTS per hour
+    # min_comments = post_age_hours * RedditScraperConfig.MIN_COMMENTS
+    # if praw_post.num_comments < min_comments:
+    #     log_post_skip(4, praw_post, post_age_hours, min_required=int(min_comments))
+    #     return False
 
     # Get post text and comments for ticker analysis
     post_text = f"{praw_post.title} {praw_post.selftext}"
     comments_text, comments_data = get_comments_data(praw_post)
+
+    # -- 5 -- Skip posts without comments - they cannot generate snapshots
+    # Snapshots require comment timestamps for distribution calculation
+    if not comments_data:
+        log_post_skip(5, praw_post, post_age_hours, expected=praw_post.num_comments, actual=0)
+        return False
 
     # Analyze ticker mentions
     ticker_count, ticker_mentions, ticker_post_mentions, ticker_comments_mentions = get_post_ticker_mentions(
         post_text, comments_text
     )
 
-    # Skip posts with less than TICKER_THRESHOLD mentions
+    # -- 6 -- Skip posts with less than TICKER_THRESHOLD mentions
     if ticker_count < RedditScraperConfig.TICKER_THRESHOLD:
+        log_post_skip(6, praw_post, post_age_hours, ticker_count=ticker_count, min_required=RedditScraperConfig.TICKER_THRESHOLD)
         return False
 
-    # Print post info
-    title_clean = remove_emojis(praw_post.title)
-    title_short = title_clean[:47] + '...' if len(title_clean) > 50 else title_clean
-    distinguished_str = praw_post.distinguished if praw_post.distinguished else '-'
-
-    # Format ticker details
-    ticker_detail = ', '.join([f'{t}:{c}' for t, c in sorted(ticker_mentions.items(), key=lambda x: x[1], reverse=True)[:5]])
-    if not ticker_detail:
-        ticker_detail = '-'
-
-    logger.info(
-        f'{title_short:<50} '
-        f'{"Y" if praw_post.stickied else "N":>6} '
-        f'{"Y" if praw_post.locked else "N":>6} '
-        f'{distinguished_str:>11} '
-        f'{post_age_hours:>5.1f}h '
-        f'{praw_post.score:>8} '
-        f'{praw_post.num_comments:>7} '
-        f'{praw_post.num_crossposts:>7} '
-        f'{praw_post.upvote_ratio:>7.2f} '
-        f'{ticker_count:>8} | {ticker_detail}'
+    # Calculate snapshot data structures (without saving to DB yet)
+    snapshot_list, distribution, ignored_comments = create_post_snapshots(
+        now, praw_post, comments_data
+    )
+    ticker_snapshot_list = create_ticker_mention_snapshots(
+        now, praw_post, ticker_post_mentions, ticker_comments_mentions, comments_data
     )
 
-    # Save new post to database
-    reddit_post = save_post(praw_post, scrape_run)
+    # -- 7 -- Skip if no snapshots could be created (no activity in completed hours)
+    if len(snapshot_list) == 0:
+        log_post_skip(7, praw_post, post_age_hours)
+        return False
 
-    # Save comments to database
+    # -- 3 -- Check average score per active hour (hours with >= MIN_COMMENTS)
+    avg_score_per_hour = praw_post.score / len(distribution)
+    if avg_score_per_hour < RedditScraperConfig.MIN_SCORE:
+        log_post_skip(3, praw_post, post_age_hours,
+                     avg_score=f'{avg_score_per_hour:.1f}',
+                     min_required=RedditScraperConfig.MIN_SCORE,
+                     active_hours=len(distribution))
+        return False
+
+    # Save post and comments to database
+    reddit_post = save_post(praw_post, scrape_run)
     save_comments(comments_data, reddit_post, scrape_run)
 
-    # Create snapshots using virtual snapshot logic
-    # This properly distributes metrics based on comment timestamps for completed hours only
-    create_post_snapshots(scrape_run, reddit_post, now, praw_post, comments_data)
-    create_ticker_mention_snapshots(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, comments_data)
+    # Save snapshots to database
+    save_post_snapshots(scrape_run, reddit_post, snapshot_list)
+    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list)
+
+    # Log accepted post with distribution info
+    log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, distribution, ignored_comments)
 
     return True
 
@@ -214,8 +230,11 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
     Returns:
         bool: True if snapshot was created, False if skipped
     """
+    post_time = timestamp_to_utc_datetime(praw_post.created_utc)
+    post_age_hours = (now - post_time).total_seconds() / 3600
+
     # Current hour (rounded down to full hour)
-    current_hour = now.replace(minute=0, second=0, microsecond=0)
+    current_hour = get_full_hour(now)
 
     # Check if snapshot for current hour already exists
     existing_snapshot = PostSnapshot.objects.filter(
@@ -223,8 +242,9 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         snapshot_datetime=current_hour
     ).first()
 
+    # -- 11 -- Snapshot already exists for this hour - skip
     if existing_snapshot:
-        # Snapshot already exists for this hour - skip
+        log_post_skip(11, praw_post, post_age_hours)
         return False
 
     # Get last snapshot to calculate time delta
@@ -232,50 +252,20 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         post=reddit_post
     ).order_by('-snapshot_datetime').first()
 
+    # -- 12 -- No snapshots found for post (database error)
     if not last_snapshot:
-        # ERROR: Existing post should have at least one snapshot
-        logger.error(f'Post {reddit_post.reddit_id} has no snapshots - skipping')
+        log_post_skip(12, praw_post, post_age_hours)
         return False
 
     # Calculate time delta since last snapshot (in hours)
     snapshot_delta_hours = int((current_hour - last_snapshot.snapshot_datetime).total_seconds() / 3600)
 
-    # Calculate delta values (difference since last snapshot)
-    delta_score = int(praw_post.score - last_snapshot.score)
-    delta_comments = int(praw_post.num_comments - last_snapshot.comments_count)
-
-    # Check if activity since last snapshot meets threshold
-    activity_sufficient = (
-        delta_score >= snapshot_delta_hours * RedditScraperConfig.MIN_SCORE and
-        delta_comments >= snapshot_delta_hours * RedditScraperConfig.MIN_COMMENTS
-    )
-
-    # If not sufficient, try smoothing window as fallback
-    if not activity_sufficient:
-        # Calculate post age and smoothing window
-        post_age_hours = (current_hour - reddit_post.created_utc).total_seconds() / 3600
-        smoothing_hours = min(RedditScraperConfig.SMOOTHING_WINDOW_HOURS, post_age_hours)
-
-        # Get snapshot from smoothing window start
-        smoothing_start = current_hour - timedelta(hours=smoothing_hours)
-        smoothing_snapshot = PostSnapshot.objects.filter(
-            post=reddit_post,
-            snapshot_datetime__gte=smoothing_start
-        ).order_by('snapshot_datetime').first()
-
-        if smoothing_snapshot:
-            # Recalculate activity over smoothing window
-            smoothing_delta_hours = (current_hour - smoothing_snapshot.snapshot_datetime).total_seconds() / 3600
-            smoothing_delta_score = int(praw_post.score - smoothing_snapshot.score)
-            smoothing_delta_comments = int(praw_post.num_comments - smoothing_snapshot.comments_count)
-
-            # Check smoothing window threshold
-            if (smoothing_delta_score < smoothing_delta_hours * RedditScraperConfig.MIN_SCORE or
-                smoothing_delta_comments < smoothing_delta_hours * RedditScraperConfig.MIN_COMMENTS):
-                return False
-        else:
-            # No snapshot in smoothing window - skip post
-            return False
+    # -- 13 -- Validate praw_post data quality
+    # Reddit scores can decrease slightly due to vote fuzzing, but massive drops indicate bad data
+    # If score dropped by more than 50% or is zero, the API data is likely corrupt
+    if praw_post.score == 0 or praw_post.score < (last_snapshot.score * 0.5):
+        log_post_skip(13, praw_post, post_age_hours, api_score=praw_post.score, last_score=last_snapshot.score)
+        return False
 
     # Get post text and comments for ticker analysis
     post_text = f"{praw_post.title} {praw_post.selftext}"
@@ -286,9 +276,37 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         post_text, comments_text
     )
 
-    # Prepare post info for logging
-    title_clean = remove_emojis(praw_post.title)
-    title_short = title_clean[:47] + '...' if len(title_clean) > 50 else title_clean
+    # Calculate snapshot data structures (without saving to DB yet)
+    snapshot_list, distribution, ignored_comments = create_post_snapshots(
+        current_hour,
+        praw_post,
+        comments_data,
+        from_datetime=last_snapshot.snapshot_datetime
+    )
+    ticker_snapshot_list = create_ticker_mention_snapshots(
+        current_hour,
+        praw_post,
+        ticker_post_mentions,
+        ticker_comments_mentions,
+        comments_data,
+        from_datetime=last_snapshot.snapshot_datetime
+    )
+
+    # -- 15 -- Skip if no snapshots could be created (no activity in completed hours)
+    if len(snapshot_list) == 0:
+        log_post_skip(15, praw_post, post_age_hours, delta_hours=snapshot_delta_hours)
+        return False
+
+    # -- 14 -- Check average score delta per active hour (hours with >= MIN_COMMENTS)
+    delta_score = int(praw_post.score - last_snapshot.score)
+    avg_score_delta_per_hour = delta_score / len(distribution)
+    if avg_score_delta_per_hour < RedditScraperConfig.MIN_SCORE:
+        log_post_skip(14, praw_post, post_age_hours,
+                     delta_score=delta_score,
+                     avg_delta=f'{avg_score_delta_per_hour:.1f}',
+                     min_required=RedditScraperConfig.MIN_SCORE,
+                     active_hours=len(distribution))
+        return False
 
     # Update post to database
     reddit_post = save_post(praw_post, scrape_run)
@@ -296,47 +314,12 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
     # Save new comments to database (only new ones, duplicates are skipped by reddit_id)
     save_comments(comments_data, reddit_post, scrape_run)
 
-    # Create snapshots using incremental virtual snapshot logic
-    # This properly distributes metrics based on comment timestamps for completed hours only
-    post_snapshots_count, distribution, ignored_comments = create_post_snapshots_incremental(
-        scrape_run,
-        reddit_post,
-        last_snapshot.snapshot_datetime,
-        current_hour,
-        praw_post,
-        comments_data
-    )
+    # Save snapshots to database
+    save_post_snapshots(scrape_run, reddit_post, snapshot_list)
+    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list)
 
-    # Create ticker mention snapshots
-    ticker_mention_snapshot_count = create_ticker_mention_snapshots_incremental(
-        scrape_run,
-        reddit_post,
-        last_snapshot.snapshot_datetime,
-        current_hour,
-        ticker_post_mentions,
-        ticker_comments_mentions,
-        comments_data
-    )
-
-    # Skip if no snapshots were created (no activity in completed hours)
-    if post_snapshots_count == 0:
-        logger.debug(f'Post {reddit_post.reddit_id} has {snapshot_delta_hours}h delta but no snapshots created')
-        return False
-
-    # Log post processing
-    log_msg = (
-        f'{title_short:<50} '
-        f'{snapshot_delta_hours:>10}h '
-        f'{post_snapshots_count:>3}/{ticker_mention_snapshot_count:<3} '
-        f'{praw_post.score:>10}/{delta_score:<10} '
-        f'{praw_post.num_comments:>10}/{delta_comments:<10}'
-    )
-
-    if distribution is not None:
-        distribution_str = ', '.join([f'{d:.1%}' for d in distribution])
-        log_msg += f' | Dist: [{distribution_str}] Ignored: {ignored_comments}'
-
-    logger.info(log_msg)
+    # Log accepted post with distribution info
+    log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, distribution, ignored_comments)
     return True
 
 
@@ -367,7 +350,7 @@ def get_comments_data(praw_post):
                 comments_text.append(comment.body)
 
                 # Store comment data for later saving
-                comment_time = datetime.fromtimestamp(comment.created_utc, tz=dt_timezone.utc)
+                comment_time = timestamp_to_utc_datetime(comment.created_utc)
                 parent_id = comment.parent_id.split('_')[1] if hasattr(comment, 'parent_id') else None
 
                 comments_data.append({
@@ -398,19 +381,3 @@ def refresh_ticker_aggregates():
     except Exception as e:
         logger.error(f'Failed to refresh hourly ticker aggregates: {e}')
 
-
-
-
-def remove_emojis(text):
-    """
-    Remove emoji and special unicode characters from text.
-
-    Args:
-        text: Input text
-
-    Returns:
-        Text with only ASCII and common latin characters
-    """
-    # Keep only ASCII printable characters (space to ~) and common latin-1 supplement
-    # This removes all emojis and special unicode symbols
-    return ''.join(char for char in text if (0x20 <= ord(char) <= 0x7E) or (0xA0 <= ord(char) <= 0xFF))

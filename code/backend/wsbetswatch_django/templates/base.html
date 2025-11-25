@@ -44,6 +44,9 @@
                 </button>
                 <div class="collapse navbar-collapse" id="navbarNav">
                     <ul class="navbar-nav ms-auto">
+                        <li class="nav-item me-3">
+                            <span id="local-time" class="navbar-text text-muted"></span>
+                        </li>
                         <li class="nav-item">
                             <button id="theme-toggle" class="btn btn-outline-primary btn-sm" type="button" title="Theme umschalten">
                                 <i id="theme-icon-light" class="fa-regular fa-sun"></i>
@@ -126,6 +129,81 @@
                     })
                 }
             })
+        })()
+
+        // Timezone detection and storage
+        (() => {
+            'use strict'
+
+            // Check if timezone is already set in session
+            const timezoneSet = document.cookie.includes('timezone_set=1')
+
+            if (!timezoneSet) {
+                // Detect browser timezone using Intl API
+                const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+                // Send timezone to server via AJAX
+                fetch('/set-timezone/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken')
+                    },
+                    body: JSON.stringify({ timezone: userTimezone })
+                })
+                .then(response => {
+                    if (response.ok) {
+                        // Set cookie to prevent repeated timezone detection
+                        document.cookie = 'timezone_set=1; path=/; max-age=31536000'
+                    }
+                })
+                .catch(error => console.error('Error setting timezone:', error))
+            }
+
+            // Helper function to get CSRF token from cookies
+            function getCookie(name) {
+                let cookieValue = null
+                if (document.cookie && document.cookie !== '') {
+                    const cookies = document.cookie.split(';')
+                    for (let i = 0; i < cookies.length; i++) {
+                        const cookie = cookies[i].trim()
+                        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                            cookieValue = decodeURIComponent(cookie.substring(name.length + 1))
+                            break
+                        }
+                    }
+                }
+                return cookieValue
+            }
+        })()
+
+        // Local time display
+        (() => {
+            'use strict'
+
+            function updateLocalTime() {
+                const now = new Date()
+                const timeString = now.toLocaleTimeString('de-DE', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: false
+                })
+                const dateString = now.toLocaleDateString('de-DE', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric'
+                })
+
+                const localTimeElement = document.getElementById('local-time')
+                if (localTimeElement) {
+                    localTimeElement.textContent = `${dateString} ${timeString}`
+                }
+            }
+
+            // Update immediately and then every second
+            updateLocalTime()
+            setInterval(updateLocalTime, 1000)
         })()
     </script>
     {% block extra_js %}{% endblock %}
