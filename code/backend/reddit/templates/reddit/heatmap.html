@@ -57,33 +57,29 @@
         <thead>
             <tr>
                 <th style="min-width: 80px;">Ticker</th>
-                {% for row in heatmap_data %}
-                <th style="width: {{ row.width }}%;">{{ row.label }}</th>
+                {% for col in columns %}
+                <th style="width: {{ col.width }}%;">{{ col.label }}</th>
                 {% endfor %}
             </tr>
         </thead>
         <tbody>
-            {% for ticker in tickers %}
+            {% for row in ticker_rows %}
             <tr>
-                <td><strong>{{ ticker }}</strong></td>
-                {% for row in heatmap_data %}
-                    {% for value in row.values %}
-                        {% if value.ticker == ticker %}
-                            {% if row.type == 'hourly' %}
-                <td style="width: {{ row.width }}%; padding: 0;">
+                <td><strong>{{ row.ticker }}</strong></td>
+                {% for cell in row.cells %}
+                    {% if cell.type == 'hourly' %}
+                <td style="width: {{ cell.width }}%; padding: 0;">
                     <table class="table table-sm table-borderless mb-0" style="table-layout: fixed;">
                         <tr>
-                            {% for hour_data in value.hourly_values %}
+                            {% for hour_data in cell.hourly_values %}
                             <td class="bg-heatmap-{{ hour_data.color }}{% if hour_data.color >= 18 %} text-white{% endif %}" style="width: {{ hour_data.width }}%; font-size: 0.75rem; padding: 2px;">{{ hour_data.value }}</td>
                             {% endfor %}
                         </tr>
                     </table>
                 </td>
-                            {% else %}
-                <td class="bg-heatmap-{{ value.color }}{% if value.color >= 18 %} text-white{% endif %}" style="width: {{ row.width }}%;">{{ value.mentions }}</td>
-                            {% endif %}
-                        {% endif %}
-                    {% endfor %}
+                    {% else %}
+                <td class="bg-heatmap-{{ cell.color }}{% if cell.color >= 18 %} text-white{% endif %}">{{ cell.mentions }}</td>
+                    {% endif %}
                 {% endfor %}
             </tr>
             {% endfor %}
@@ -95,11 +91,11 @@
 
 {% block extra_js %}
 <script>
-    // Initialize Bootstrap tooltips
+    // Initialize Bootstrap tooltips (only for filter buttons, not table cells)
     document.addEventListener('DOMContentLoaded', function() {
-        const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
-        tooltipTriggerList.map(function (tooltipTriggerEl) {
-            return new bootstrap.Tooltip(tooltipTriggerEl);
+        var tooltipTriggerList = [].slice.call(document.querySelectorAll('.btn[data-bs-toggle="tooltip"]'));
+        tooltipTriggerList.forEach(function (tooltipTriggerEl) {
+            new bootstrap.Tooltip(tooltipTriggerEl);
         });
     });
 </script>

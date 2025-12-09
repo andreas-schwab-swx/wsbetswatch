@@ -14,10 +14,10 @@ def log_scraping_header():
     """
     Log table header for post scraping output.
     """
-    separator = '=' * 135
+    separator = '=' * 145
     logger.info(separator)
     logger.info(
-        f'{"Reason":16} {"Title":<50} '
+        f'{"Reason":16} {"Post-ID":<10} {"Title":<50} '
         f'{"Age":>5}  '
         f'{"Score":>6} '
         f'{"Comm":>5} '
@@ -46,47 +46,45 @@ def log_post_skip(reason_code, praw_post, post_age_hours, **extra):
 
     Args:
         reason_code: Skip reason:
-            New posts (1-7):
+            New posts (1-6):
                 1 = Post already exists in database
                 2 = Post created in current hour (incomplete)
-                3 = Score below minimum threshold
-                4 = Comments below minimum threshold
-                5 = No comments data available
-                6 = Ticker mentions below threshold
-                7 = No snapshots could be created (no activity in completed hours)
-            Existing posts (11-15):
-                11 = Snapshot for current hour already exists
-                12 = Post has no snapshots (database error)
-                13 = Invalid PRAW data (corrupt API response)
-                14 = Insufficient activity since last snapshot
-                15 = No snapshots created (no activity in completed hours)
+                3 = 0 comments for post
+                4 = Ticker mentions below TICKER_THRESHOLD
+                5 = All hours have less then MIN_COMMENTS (no activity in completed hours)
+                6 = Average score per hour is below MIN_SCORE
+            Existing posts (10-12, plus shared 4-6):
+                4 = Ticker mentions below threshold
+                5 = All hours have less then MIN_COMMENTS (no activity in completed hours)
+                6 = Average score per hour is below MIN_SCORE
+                10 = Snapshot for current hour already exists
+                11 = Post has no snapshots (database error)
+                12 = Invalid PRAW data (corrupt API response)
         praw_post: PRAW Reddit post object
         post_age_hours: Post age in hours
         **extra: Additional context (min_required, ticker_count, etc.)
     """
+    # max: '12345678901' = 11 digits
     reasons = {
         1: 'exists',
-        2: 'current hour',
-        3: 'low score',
-        4: 'low comments',
-        5: 'no comment data',
-        6: 'low tickers',
-        7: 'no snapshots',
-        11: 'snapshot exists',
-        12: 'no snapshots',
-        13: 'invalid data',
-        14: 'low activity',
-        15: 'no activity',
+        2: 'current hr',
+        3: '0 comments',
+        4: '< TICKR_THR',
+        5: '< MIN_CMNTS',
+        6: '< MIN_SCR',
+        10: 'snapsh ex',
+        11: 'no snapsh',
+        12: 'invalid d',
     }
 
     title_clean = remove_emojis(praw_post.title)
     title_short = title_clean[:47] + '...' if len(title_clean) > 50 else title_clean
     reason = reasons.get(reason_code, 'unknown')
-    reason_label = f'({reason_code}-{reason})'
+    reason_label = f'({reason_code}: {reason})'
     extra_str = f' [{", ".join(f"{k}={v}" for k, v in extra.items())}]' if extra else ''
 
     logger.debug(
-        f'{reason_label:16} {title_short:<50} '
+        f'{reason_label:16} {praw_post.id:<10} {title_short:<50} '
         f'{post_age_hours:>5.1f}h '
         f'{praw_post.score:>6} '
         f'{praw_post.num_comments:>5} '
@@ -105,7 +103,7 @@ def log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, di
         post_age_hours: Post age in hours
         ticker_count: Total ticker mention count
         ticker_mentions: Dict of ticker symbols and their counts
-        distribution: Optional list of hourly percentages
+        distribution: Optional list of (hour_timestamp, percentage) tuples
         ignored_comments: Optional number of ignored comments
     """
     title_clean = remove_emojis(praw_post.title)
@@ -118,7 +116,7 @@ def log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, di
 
     # Base message with all columns aligned to header
     log_msg = (
-        f'{"":16} {title_short:<50} '
+        f'{"":16} {praw_post.id:<10} {title_short:<50} '
         f'{post_age_hours:>5.1f}h '
         f'{praw_post.score:>6} '
         f'{praw_post.num_comments:>5} '
@@ -129,7 +127,8 @@ def log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, di
 
     # Add distribution if available
     if distribution:
-        dist_str = ', '.join([f'{d:.1%}' for d in distribution])
+        # Format: HH:MM=percentage
+        dist_str = ', '.join([f'{hour.strftime("%H:%M")}={pct:.1%}' for hour, pct in distribution])
         log_msg += f' | Dist: {dist_str}'
         if ignored_comments > 0:
             log_msg += f' (Ign:{ignored_comments})'

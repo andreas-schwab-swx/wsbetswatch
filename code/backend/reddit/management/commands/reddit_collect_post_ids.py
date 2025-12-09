@@ -43,7 +43,7 @@ class Command(BaseCommand):
         # Fixed settings - no parameters needed
         post_limit = 1000
 
-        logger.info('Starting comprehensive post ID collection from all sources...')
+        logger.info('Starting post ID collection from all sources...')
         logger.info('=' * 80)
 
         # Define all collection strategies

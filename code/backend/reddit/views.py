@@ -45,12 +45,13 @@ def heatmap_view(request):
         'title': 'WallStreetBets Heatmap',
         'dates': heatmap_data['dates'],
         'tickers': heatmap_data['tickers'],
-        'heatmap_data': heatmap_data['heatmap_data'],
+        'columns': heatmap_data['columns'],
+        'ticker_rows': heatmap_data['ticker_rows'],
         'global_max': heatmap_data['global_max'],
-        'days': days,  # Pass back to template
-        'top_n': top_n,  # Pass back to template
-        'filter': filter_criteria,  # Pass back to template
-        'color': color_mode,  # Pass back to template
-        'sort': sort_by,  # Pass back to template
+        'days': days,
+        'top_n': top_n,
+        'filter': filter_criteria,
+        'color': color_mode,
+        'sort': sort_by,
     }
     return render(request, 'reddit/heatmap.html', context)

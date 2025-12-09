@@ -84,7 +84,7 @@ DATABASES = {
         'PORT': env('DB_PORT'),
         'CONN_MAX_AGE': 600,  # Keep connections alive for 10 minutes
         'OPTIONS': {
-            'connect_timeout': 60,
+            'connect_timeout': 300,
         },
     }
 }

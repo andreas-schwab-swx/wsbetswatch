@@ -166,23 +166,36 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     }.get(color_mode, get_heatmap_color_log_elastic)
 
     # Find global max
+    # Hourly values are multiplied by 24 to make them comparable with daily totals
+    # This way, hourly peaks are properly reflected in the color scale
     all_values = []
-    for data in ticker_data.values():
-        all_values.extend(data.values())
+    for ticker, data in ticker_data.items():
+        for key, value in data.items():
+            # Check if key is a datetime (hourly) or date (daily)
+            if hasattr(key, 'hour'):
+                # Hourly value - multiply by 24 to project to daily equivalent
+                all_values.append(value * 24)
+            else:
+                # Daily value - use as is
+                all_values.append(value)
     global_max = max(all_values) if all_values else 0
 
-    # Build heatmap rows (one row per date column)
-    heatmap_data = []
+    # Build columns list (header info only)
+    columns = []
     for col in date_columns:
-        row = {
+        columns.append({
             'date': col['date'],
             'type': col['type'],
             'width': col['width'],
             'label': col['label'],
-            'values': []
-        }
+            'hours': col.get('hours', 24)
+        })
 
-        for ticker in ticker_symbols:
+    # Build ticker_rows - one row per ticker with cells in column order
+    ticker_rows = []
+    for ticker in ticker_symbols:
+        cells = []
+        for col in date_columns:
             if col['type'] == 'hourly':
                 # For hourly columns, provide individual hour values
                 hourly_values = []
@@ -193,7 +206,8 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
                 for key in col['keys']:
                     value = ticker_data.get(ticker, {}).get(key, 0)
                     total_value += value
-                    color_index = color_func(value, global_max)
+                    # Multiply hourly value by 24 for color calculation (comparable to daily)
+                    color_index = color_func(value * 24, global_max)
                     hourly_values.append({
                         'hour': key.hour if hasattr(key, 'hour') else 0,
                         'value': value,
@@ -201,11 +215,12 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
                         'width': hour_width
                     })
 
-                row['values'].append({
-                    'ticker': ticker,
+                cells.append({
+                    'type': 'hourly',
+                    'width': col['width'],
                     'mentions': total_value,
                     'hourly_values': hourly_values,
-                    'color': color_func(total_value, global_max)  # Overall color for the day
+                    'color': color_func(total_value, global_max)
                 })
             else:
                 # For daily columns, sum all values
@@ -214,13 +229,17 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
                     total_value += ticker_data.get(ticker, {}).get(key, 0)
 
                 color_index = color_func(total_value, global_max)
-                row['values'].append({
-                    'ticker': ticker,
+                cells.append({
+                    'type': 'daily',
+                    'width': col['width'],
                     'mentions': total_value,
                     'color': color_index
                 })
 
-        heatmap_data.append(row)
+        ticker_rows.append({
+            'ticker': ticker,
+            'cells': cells
+        })
 
     # Legacy dates list for compatibility
     dates = [col['date'] for col in date_columns]
@@ -228,9 +247,9 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     return {
         'dates': dates,
         'tickers': ticker_symbols,
-        'heatmap_data': heatmap_data,
-        'global_max': global_max,
-        'date_columns': date_columns
+        'columns': columns,
+        'ticker_rows': ticker_rows,
+        'global_max': global_max
     }
 
 
@@ -307,13 +326,14 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
         ticker_symbols = ticker_symbols[:top_n]
 
     # Build heatmap structure using helper function
-    heatmap_data, global_max = build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode)
+    columns, ticker_rows, global_max = build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode)
     dates = [start_date + timedelta(days=i) for i in range(days)]
 
     return {
         'dates': dates,
         'tickers': ticker_symbols,
-        'heatmap_data': heatmap_data,
+        'columns': columns,
+        'ticker_rows': ticker_rows,
         'global_max': global_max
     }
 
@@ -398,21 +418,24 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
         ticker_symbols = ticker_symbols[:top_n]
 
     # Build heatmap structure using helper function
-    heatmap_data, global_max = build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode)
+    columns, ticker_rows, global_max = build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode)
     dates = [start_date + timedelta(days=i) for i in range(days)]
 
     return {
         'dates': dates,
         'tickers': ticker_symbols,
-        'heatmap_data': heatmap_data,
+        'columns': columns,
+        'ticker_rows': ticker_rows,
         'global_max': global_max
     }
+
 
 def build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color_mode='log_elastic'):
     """
     Build heatmap data structure from ticker data.
 
     Helper function to reduce code duplication across aggregation functions.
+    Returns optimized structure for O(n*m) template rendering.
 
     Args:
         ticker_symbols: List of ticker symbols
@@ -422,7 +445,7 @@ def build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color
         color_mode: Color scaling mode ('linear', 'sqrt', 'log_elastic')
 
     Returns:
-        tuple: (heatmap_data list, global_max value)
+        tuple: (columns list, ticker_rows list, global_max value)
     """
     # Find global max and collect all values
     all_values = []
@@ -441,24 +464,33 @@ def build_heatmap_structure(ticker_symbols, ticker_data, start_date, days, color
     else:
         color_function = get_heatmap_color_log_elastic
 
-    # Build heatmap data structure
-    heatmap_data = []
+    # Build columns list (header info)
+    columns = []
     for d in dates:
-        row = {
+        columns.append({
             'date': d,
-            'values': []
-        }
-        for ticker in ticker_symbols:
+            'type': 'daily',
+            'label': d.strftime('%m-%d')
+        })
+
+    # Build ticker_rows - one row per ticker with cells in column order
+    ticker_rows = []
+    for ticker in ticker_symbols:
+        cells = []
+        for d in dates:
             value = ticker_data[ticker].get(d, 0)
             color_index = color_function(value, global_max)
-            row['values'].append({
-                'ticker': ticker,
-                'mentions': value,  # Use 'mentions' key for consistency in template
+            cells.append({
+                'type': 'daily',
+                'mentions': value,
                 'color': color_index
             })
-        heatmap_data.append(row)
+        ticker_rows.append({
+            'ticker': ticker,
+            'cells': cells
+        })
 
-    return heatmap_data, global_max
+    return columns, ticker_rows, global_max
 
 def sort_tickers_by_strategy(ticker_data, sort_by='daily_max'):
     """

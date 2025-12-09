@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch, MagicMock
 from django.test import TestCase
 from django.utils import timezone
 from reddit.config import RedditScraperConfig
+from reddit.utils.datetime_helpers import get_full_hour
 from reddit.utils.scraping import (
     remove_emojis,
     create_scrape_run,
@@ -184,15 +185,15 @@ class GetCommentsDataTest(TestCase):
         mock_post.comments.list = Mock(return_value=[mock_comment1, mock_comment2])
 
         # Execute function
-        comments_text, comments_data = get_comments_data(mock_post)
+        comments_text, comments_by_id = get_comments_data(mock_post)
 
         # Verify results
         self.assertEqual(comments_text, 'This is comment 1 This is comment 2')
-        self.assertEqual(len(comments_data), 2)
-        self.assertEqual(comments_data[0]['reddit_id'], 'comment1')
-        self.assertEqual(comments_data[0]['body'], 'This is comment 1')
-        self.assertEqual(comments_data[0]['author'], 'user1')
-        self.assertEqual(comments_data[1]['reddit_id'], 'comment2')
+        self.assertEqual(len(comments_by_id), 2)
+        self.assertEqual(comments_by_id['comment1']['reddit_id'], 'comment1')
+        self.assertEqual(comments_by_id['comment1']['body'], 'This is comment 1')
+        self.assertEqual(comments_by_id['comment1']['author'], 'user1')
+        self.assertEqual(comments_by_id['comment2']['reddit_id'], 'comment2')
 
     def test_handle_deleted_author(self):
         """Test handling comments with deleted author."""
@@ -208,9 +209,9 @@ class GetCommentsDataTest(TestCase):
         mock_post.comments.replace_more = Mock()
         mock_post.comments.list = Mock(return_value=[mock_comment])
 
-        _, comments_data = get_comments_data(mock_post)
+        _, comments_by_id = get_comments_data(mock_post)
 
-        self.assertEqual(comments_data[0]['author'], '[deleted]')
+        self.assertEqual(comments_by_id['comment1']['author'], '[deleted]')
 
     def test_handle_no_comments(self):
         """Test handling post with no comments."""
@@ -218,21 +219,21 @@ class GetCommentsDataTest(TestCase):
         mock_post.comments.replace_more = Mock()
         mock_post.comments.list = Mock(return_value=[])
 
-        comments_text, comments_data = get_comments_data(mock_post)
+        comments_text, comments_by_id = get_comments_data(mock_post)
 
         self.assertEqual(comments_text, '')
-        self.assertEqual(len(comments_data), 0)
+        self.assertEqual(len(comments_by_id), 0)
 
     def test_handle_exception(self):
         """Test handling exception during comment extraction."""
         mock_post = Mock()
         mock_post.comments.replace_more = Mock(side_effect=Exception("API Error"))
 
-        comments_text, comments_data = get_comments_data(mock_post)
+        comments_text, comments_by_id = get_comments_data(mock_post)
 
         # Should return empty data on exception
         self.assertEqual(comments_text, '')
-        self.assertEqual(len(comments_data), 0)
+        self.assertEqual(len(comments_by_id), 0)
 
 
 class RefreshTickerAggregatesTest(TestCase):
@@ -343,6 +344,8 @@ class ProcessNewPostTest(TestCase):
 
         return mock_post
 
+    @patch('reddit.utils.scraping.save_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.save_post_snapshots')
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
@@ -351,66 +354,91 @@ class ProcessNewPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_process_new_post_success(self, mock_get_comments, mock_get_tickers,
                                       mock_save_post, mock_save_comments,
-                                      mock_create_post_snapshots, mock_create_ticker_snapshots):
-        """Test successfully processing a new post (less than 1 hour old)."""
-        # Setup mocks - post created 30 minutes ago
+                                      mock_create_post_snapshots, mock_create_ticker_snapshots,
+                                      mock_save_post_snapshots, mock_save_ticker_snapshots):
+        """Test successfully processing a new post (1.5 hours old with valid snapshots)."""
+        # Setup mocks - post created 1.5 hours ago (before current hour)
         mock_post = self.create_mock_post(
-            score=10,
-            num_comments=5,
-            created_utc=(self.now - timedelta(minutes=30)).timestamp()
+            score=20,
+            num_comments=10,
+            created_utc=(self.now - timedelta(hours=1, minutes=30)).timestamp()
         )
-        mock_get_comments.return_value = ('TSLA calls', [])
+        # Comments must not be empty or post is skipped at reason 3
+        comments_by_id = {
+            'c1': {'reddit_id': 'c1', 'body': 'TSLA calls', 'author': 'user', 'parent_id': None,
+                   'created_utc': self.now - timedelta(hours=1)},
+        }
+        mock_get_comments.return_value = ('TSLA calls', comments_by_id)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hours
-        mock_create_ticker_snapshots.return_value = (0, [], 0)  # No completed hours
+        # Returns (snapshot_list, distribution, ignored_comments)
+        h1 = get_full_hour(self.now)
+        snapshot_list = [(h1, 20, 10, 0.95)]
+        distribution = [(h1, 1.0)]
+        mock_create_post_snapshots.return_value = (snapshot_list, distribution, 0)
+        mock_create_ticker_snapshots.return_value = [(h1, {'TSLA': 2}, {'TSLA': 8})]
 
         # Execute
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         # Verify
-        self.assertFalse(result)  # No snapshots created means False
+        self.assertTrue(result)  # Snapshot created means True
         mock_save_post.assert_called_once()
         mock_save_comments.assert_called_once()
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
+        mock_save_post_snapshots.assert_called_once()
+        mock_save_ticker_snapshots.assert_called_once()
 
+    @patch('reddit.utils.scraping.create_post_snapshots')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_filter_low_score_per_hour(self, mock_get_comments):
+    def test_filter_low_score_per_hour(self, mock_get_comments, mock_get_tickers, mock_create_snapshots):
         """Test filtering posts with low score per hour."""
-        # Post with score 8 but 2 hours old (needs 2h * 5/h = 10 score)
+        # Post with score 8 but 2 hours old (avg_score_per_hour = 8/2 = 4 < MIN_SCORE 5)
         mock_post = self.create_mock_post(
             score=8,
             created_utc=(self.now - timedelta(hours=2)).timestamp()
         )
+        mock_get_comments.return_value = ('TSLA calls', {})
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        # Return snapshot with 2 active hours
+        h1 = self.now - timedelta(hours=1)
+        snapshot_list = [(h1, 8, 10, 0.95)]
+        distribution = [(h1, 0.5), (self.now, 0.5)]  # 2 active hours
+        mock_create_snapshots.return_value = (snapshot_list, distribution, 0)
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
-        mock_get_comments.assert_not_called()
 
+    @patch('reddit.utils.scraping.create_post_snapshots')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_filter_low_comments_per_hour(self, mock_get_comments):
-        """Test filtering posts with low comments per hour."""
-        # Post with 4 comments but 2 hours old (needs 2h * 3/h = 6 comments)
+    def test_filter_low_comments_per_hour(self, mock_get_comments, mock_get_tickers, mock_create_snapshots):
+        """Test filtering posts with low comments per hour (empty distribution)."""
+        # Post with 4 comments but 2 hours old (needs MIN_COMMENTS per hour)
         mock_post = self.create_mock_post(
             score=100,  # Good score
             num_comments=4,
             created_utc=(self.now - timedelta(hours=2)).timestamp()
         )
+        mock_get_comments.return_value = ('TSLA calls', {})
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        # Return empty snapshot list (no hours met MIN_COMMENTS threshold)
+        mock_create_snapshots.return_value = ([], [], 0)
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
-        mock_get_comments.assert_not_called()
 
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
     def test_filter_low_ticker_count(self, mock_get_comments, mock_get_tickers):
         """Test filtering posts with low ticker mentions."""
         mock_post = self.create_mock_post()
-        mock_get_comments.return_value = ('some text', [])
+        mock_get_comments.return_value = ('some text', {})
         mock_get_tickers.return_value = (1, {'TSLA': 1}, {'TSLA': 1}, {})  # Only 1 ticker
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
@@ -431,13 +459,15 @@ class ProcessNewPostTest(TestCase):
         )
 
         mock_post = self.create_mock_post(id='post123')
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', {})
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
 
+    @patch('reddit.utils.scraping.save_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.save_post_snapshots')
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
@@ -446,63 +476,61 @@ class ProcessNewPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_create_virtual_snapshots_for_old_post(self, mock_get_comments, mock_get_tickers,
                                                     mock_save_post, mock_save_comments,
-                                                    mock_create_post_snapshots, mock_create_ticker_snapshots):
+                                                    mock_create_post_snapshots, mock_create_ticker_snapshots,
+                                                    mock_save_post_snapshots, mock_save_ticker_snapshots):
         """Test creating virtual snapshots for posts older than 1 hour."""
-        # Post created 5 hours ago with comments
-        comments_data = [
-            {'reddit_id': 'c1', 'created_utc': (self.now - timedelta(hours=4)).timestamp()},
-            {'reddit_id': 'c2', 'created_utc': (self.now - timedelta(hours=3)).timestamp()},
-            {'reddit_id': 'c3', 'created_utc': (self.now - timedelta(hours=2)).timestamp()},
-        ]
+        # Post created 5 hours ago with comments as Dict
+        comments_by_id = {
+            'c1': {'reddit_id': 'c1', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': self.now - timedelta(hours=4)},
+            'c2': {'reddit_id': 'c2', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': self.now - timedelta(hours=3)},
+            'c3': {'reddit_id': 'c3', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': self.now - timedelta(hours=2)},
+        }
         mock_post = self.create_mock_post(
             score=50,
             num_comments=15,
             created_utc=(self.now - timedelta(hours=5)).timestamp()
         )
 
-        mock_get_comments.return_value = ('TSLA calls', comments_data)
+        mock_get_comments.return_value = ('TSLA calls', comments_by_id)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = (5, [0.4, 0.4, 0.2], 0)
-        mock_create_ticker_snapshots.return_value = (5, [0.4, 0.4, 0.2], 0)
+        # Returns (snapshot_list, distribution, ignored_comments)
+        h1 = self.now - timedelta(hours=4)
+        h2 = self.now - timedelta(hours=3)
+        h3 = self.now - timedelta(hours=2)
+        snapshot_list = [(h1, 17, 5, 0.95), (h2, 34, 10, 0.95), (h3, 50, 15, 0.95)]
+        distribution = [(h1, 0.33), (h2, 0.33), (h3, 0.34)]
+        mock_create_post_snapshots.return_value = (snapshot_list, distribution, 0)
+        mock_create_ticker_snapshots.return_value = [(h, {'TSLA': 2}, {'TSLA': 8}) for h in [h1, h2, h3]]
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         self.assertTrue(result)
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
+        mock_save_post_snapshots.assert_called_once()
+        mock_save_ticker_snapshots.assert_called_once()
 
-    @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
-    @patch('reddit.utils.scraping.create_post_snapshots')
-    @patch('reddit.utils.scraping.save_comments')
-    @patch('reddit.utils.scraping.save_post')
-    @patch('reddit.utils.scraping.get_post_ticker_mentions')
-    @patch('reddit.utils.scraping.get_comments_data')
-    def test_create_real_snapshot_for_recent_post(self, mock_get_comments, mock_get_tickers,
-                                                   mock_save_post, mock_save_comments,
-                                                   mock_create_post_snapshots, mock_create_ticker_snapshots):
-        """Test creating snapshots for posts less than 1 hour old (no completed hour yet)."""
-        # Post created 30 minutes ago
+    def test_skip_recent_post_in_current_hour(self):
+        """Test that posts created in current hour are skipped (reason 2)."""
+        # Post created 30 minutes ago - still in current hour
         mock_post = self.create_mock_post(
             score=10,
             num_comments=5,
             created_utc=(self.now - timedelta(minutes=30)).timestamp()
         )
 
-        mock_get_comments.return_value = ('TSLA calls', [])
-        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
-        mock_reddit_post = Mock()
-        mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hours
-        mock_create_ticker_snapshots.return_value = (0, [], 0)  # No completed hours
-
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)  # Should return False when no snapshots created
-        mock_create_post_snapshots.assert_called_once()
-        mock_create_ticker_snapshots.assert_called_once()
+        # Post is in current hour, should be skipped immediately (no processing)
+        self.assertFalse(result)
 
+    @patch('reddit.utils.scraping.save_ticker_mention_snapshots')
+    @patch('reddit.utils.scraping.save_post_snapshots')
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.save_comments')
@@ -511,7 +539,8 @@ class ProcessNewPostTest(TestCase):
     @patch('reddit.utils.scraping.get_comments_data')
     def test_create_one_snapshot_for_one_hour_old_post(self, mock_get_comments, mock_get_tickers,
                                                         mock_save_post, mock_save_comments,
-                                                        mock_create_post_snapshots, mock_create_ticker_snapshots):
+                                                        mock_create_post_snapshots, mock_create_ticker_snapshots,
+                                                        mock_save_post_snapshots, mock_save_ticker_snapshots):
         """Test creating ONE snapshot for post exactly 1 hour old (ONE completed hour)."""
         # Post created at 10:30, scraping at 11:32 (self.now adjusted for this test)
         # Completed hour: 11:00 (10:30-11:00 is the first complete hour)
@@ -522,18 +551,27 @@ class ProcessNewPostTest(TestCase):
             created_utc=timezone.make_aware(datetime(2025, 10, 18, 10, 30)).timestamp()
         )
 
-        mock_get_comments.return_value = ('TSLA calls', [])
+        # Comments must not be empty or post is skipped at reason 3
+        comments_by_id = {
+            'c1': {'reddit_id': 'c1', 'body': 'TSLA calls', 'author': 'user', 'parent_id': None,
+                   'created_utc': timezone.make_aware(datetime(2025, 10, 18, 10, 45))},
+        }
+        mock_get_comments.return_value = ('TSLA calls', comments_by_id)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_reddit_post = Mock()
         mock_save_post.return_value = mock_reddit_post
-        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot for 11:00
-        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
+        # Returns (snapshot_list, distribution, ignored_comments)
+        snapshot_time = timezone.make_aware(datetime(2025, 10, 18, 11, 0))
+        mock_create_post_snapshots.return_value = ([(snapshot_time, 10, 5, 0.95)], [(snapshot_time, 1.0)], 0)
+        mock_create_ticker_snapshots.return_value = [(snapshot_time, {'TSLA': 2}, {'TSLA': 8})]
 
         result = process_new_post(mock_post, test_now, self.scrape_run)
 
         self.assertTrue(result)
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
+        mock_save_post_snapshots.assert_called_once()
+        mock_save_ticker_snapshots.assert_called_once()
 
 
 class ProcessExistingPostTest(TestCase):
@@ -637,6 +675,7 @@ class ProcessExistingPostTest(TestCase):
             'num_comments': 50,
             'num_crossposts': 5,
             'upvote_ratio': 0.95,
+            'created_utc': datetime(2025, 10, 18, 12, 0).timestamp(),  # Post created at 12:00
         }
         defaults.update(kwargs)
 
@@ -657,11 +696,12 @@ class ProcessExistingPostTest(TestCase):
                                              mock_create_post_snapshots, mock_create_ticker_snapshots):
         """Test creating snapshot for active existing post."""
         mock_post = self.create_mock_post(score=100, num_comments=50)
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', {})  # Now returns Dict
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
-        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
-        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
+        # Returns (snapshot_list, distribution, ignored_comments)
+        mock_create_post_snapshots.return_value = ([(self.now, 100, 50, 0.95)], [(self.now, 1.0)], 0)
+        mock_create_ticker_snapshots.return_value = [(self.now, {'TSLA': 2}, {'TSLA': 8})]
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
@@ -707,33 +747,41 @@ class ProcessExistingPostTest(TestCase):
 
         self.assertFalse(result)
 
+    @patch('reddit.utils.scraping.create_post_snapshots')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_skip_low_delta_score(self, mock_get_comments):
+    def test_skip_low_delta_score(self, mock_get_comments, mock_get_tickers, mock_create_snapshots):
         """Test skipping posts with low delta score per hour."""
         # Delta score = 54 - 50 = 4
         # Delta hours = 1 hour
-        # Need: 4 >= 1 * 5 = 5 (FAIL)
+        # avg_score_delta_per_hour = 4 / 1 = 4 < MIN_SCORE (5) -> FAIL
 
         mock_post = self.create_mock_post(score=54, num_comments=50)
+        mock_get_comments.return_value = ('TSLA calls', {})
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        # Return snapshots with distribution that shows 1 active hour
+        mock_create_snapshots.return_value = ([(self.now, 54, 50, 0.95)], [(self.now, 1.0)], 0)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
-        mock_get_comments.assert_not_called()
 
+    @patch('reddit.utils.scraping.create_post_snapshots')
+    @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
-    def test_skip_low_delta_comments(self, mock_get_comments):
-        """Test skipping posts with low delta comments per hour."""
-        # Delta comments = 22 - 20 = 2
-        # Delta hours = 1 hour
-        # Need: 2 >= 1 * 3 = 3 (FAIL)
+    def test_skip_low_delta_comments(self, mock_get_comments, mock_get_tickers, mock_create_snapshots):
+        """Test skipping posts with low delta comments per hour (via empty distribution)."""
+        # If there aren't enough comments per hour, create_post_snapshots returns empty list
 
         mock_post = self.create_mock_post(score=100, num_comments=22)
+        mock_get_comments.return_value = ('TSLA calls', {})
+        mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
+        # Return empty snapshot list (no hours met MIN_COMMENTS threshold)
+        mock_create_snapshots.return_value = ([], [], 0)
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         self.assertFalse(result)
-        mock_get_comments.assert_not_called()
 
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
@@ -751,19 +799,30 @@ class ProcessExistingPostTest(TestCase):
         self.last_snapshot.snapshot_datetime = timezone.make_aware(datetime(2025, 10, 18, 9, 0))
         self.last_snapshot.save()
 
-        # Mock comments data with timestamps distributed over the gap
-        comments_data = [
-            {'reddit_id': 'c1', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 10, 0)).timestamp()},
-            {'reddit_id': 'c2', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 11, 30)).timestamp()},
-            {'reddit_id': 'c3', 'created_utc': timezone.make_aware(datetime(2025, 10, 18, 13, 0)).timestamp()},
-        ]
+        # Mock comments data as Dict with timestamps distributed over the gap
+        comments_by_id = {
+            'c1': {'reddit_id': 'c1', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': timezone.make_aware(datetime(2025, 10, 18, 10, 0))},
+            'c2': {'reddit_id': 'c2', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': timezone.make_aware(datetime(2025, 10, 18, 11, 30))},
+            'c3': {'reddit_id': 'c3', 'body': 'comment', 'author': 'user', 'parent_id': None,
+                   'created_utc': timezone.make_aware(datetime(2025, 10, 18, 13, 0))},
+        }
 
         mock_post = self.create_mock_post(score=100, num_comments=50)
-        mock_get_comments.return_value = ('TSLA calls', comments_data)
+        mock_get_comments.return_value = ('TSLA calls', comments_by_id)
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
-        mock_create_post_snapshots.return_value = (5, [0.2, 0.2, 0.2, 0.2, 0.2], 0)
-        mock_create_ticker_snapshots.return_value = 5
+        # Returns (snapshot_list, distribution, ignored_comments)
+        h10 = timezone.make_aware(datetime(2025, 10, 18, 10, 0))
+        h11 = timezone.make_aware(datetime(2025, 10, 18, 11, 0))
+        h12 = timezone.make_aware(datetime(2025, 10, 18, 12, 0))
+        h13 = timezone.make_aware(datetime(2025, 10, 18, 13, 0))
+        h14 = timezone.make_aware(datetime(2025, 10, 18, 14, 0))
+        snapshot_list = [(h10, 20, 10, 0.95), (h11, 40, 20, 0.95), (h12, 60, 30, 0.95), (h13, 80, 40, 0.95), (h14, 100, 50, 0.95)]
+        distribution = [(h10, 0.2), (h11, 0.2), (h12, 0.2), (h13, 0.2), (h14, 0.2)]
+        mock_create_post_snapshots.return_value = (snapshot_list, distribution, 0)
+        mock_create_ticker_snapshots.return_value = [(h, {'TSLA': 2}, {'TSLA': 8}) for h in [h10, h11, h12, h13, h14]]
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
@@ -783,7 +842,7 @@ class ProcessExistingPostTest(TestCase):
 
         # Post still has 20 comments (no new comments in 5 hours)
         mock_post = self.create_mock_post(score=100, num_comments=20)
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', {})
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
@@ -808,7 +867,7 @@ class ProcessExistingPostTest(TestCase):
         self.last_snapshot.save()
 
         mock_post = self.create_mock_post(score=100, num_comments=50)
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', {})
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
         mock_create_post_snapshots.return_value = (0, [], 0)  # No completed hour
@@ -857,11 +916,13 @@ class ProcessExistingPostTest(TestCase):
         # But smoothing window (12h) from 02:00 to 14:00 shows good activity
 
         mock_post = self.create_mock_post(score=68, num_comments=37)
-        mock_get_comments.return_value = ('TSLA calls', [])
+        mock_get_comments.return_value = ('TSLA calls', {})
         mock_get_tickers.return_value = (10, {'TSLA': 10}, {'TSLA': 2}, {'TSLA': 8})
         mock_save_post.return_value = self.reddit_post
-        mock_create_post_snapshots.return_value = (1, [1.0], 0)  # 1 snapshot created
-        mock_create_ticker_snapshots.return_value = (1, [1.0], 0)
+        # Returns (snapshot_list, distribution, ignored_comments)
+        h14 = timezone.make_aware(datetime(2025, 10, 18, 14, 0))
+        mock_create_post_snapshots.return_value = ([(h14, 68, 37, 0.95)], [(h14, 1.0)], 0)
+        mock_create_ticker_snapshots.return_value = [(h14, {'TSLA': 2}, {'TSLA': 8})]
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 

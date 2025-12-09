@@ -111,11 +111,8 @@ class Command(BaseCommand):
             *args: Variable length argument list
             **options: Arbitrary keyword arguments
         """
-        logger.info('Starting test Reddit scrape...')
-
         # Create scrape run using utility function
         scrape_run = create_scrape_run()
-        logger.info(f'Created scrape run: {scrape_run.run_id}')
 
         try:
             # Scrape posts and collect metrics
@@ -170,12 +167,16 @@ class Command(BaseCommand):
             raise Exception('Failed to initialize r/wallstreetbets subreddit')
 
         # Fetch and process posts from subreddit
-        logger.info('=' * 135)
+        logger.info('=' * 145)
         logger.info(
-            f'{"Title":<50} {"Stick":>6} {"Lock":>6} {"Dist":>11} {"Age":>5} '
-            f'{"Score":>8} {"Comm":>7} {"Cross":>7} {"Ratio":>7} {"Ticker":>8}'
+            f'{"Reason":16} {"Post-ID":<10} {"Title":<50} '
+            f'{"Age":>5}  '
+            f'{"Score":>6} '
+            f'{"Comm":>5} '
+            f'{"Cross":>5} '
+            f'{"Ratio":>5}'
         )
-        logger.info('=' * 135)
+        logger.info('=' * 145)
 
         for praw_post in subreddit.new(limit=1000):
             post_time = datetime.fromtimestamp(praw_post.created_utc, tz=dt_timezone.utc)
@@ -184,14 +185,15 @@ class Command(BaseCommand):
             if post_time < time_threshold:
                 logger.info(f'Reached time threshold ({self.TIME_WINDOW_HOURS}h) after {posts_count} processed posts')
                 break
-
+            
+            ## -------------------- ##
             # Process post (all filtering and logging happens in process_new_post)
             if process_new_post(praw_post, now, scrape_run):
                 posts_count += 1
             else:
                 posts_ignored_count += 1
 
-        logger.info('=' * 135)
+        logger.info('=' * 145)
         logger.info(f'Total new posts saved: {posts_count}')
         logger.info(f'Total posts ignored: {posts_ignored_count} (threshold not met or current hour)')
 
@@ -237,11 +239,16 @@ class Command(BaseCommand):
         logger.info(f'Found {existing_posts.count()} existing posts in database')
 
         # Process existing posts from database
-        logger.info('=' * 105)
+        logger.info('=' * 145)
         logger.info(
-            f'{"Title":<50} {"Delta":>10} {"Snaps":>7} {"Score":>22} {"Comments":>22}'
+            f'{"Reason":16} {"Post-ID":<10} {"Title":<50} '
+            f'{"Age":>5}  '
+            f'{"Score":>6} '
+            f'{"Comm":>5} '
+            f'{"Cross":>5} '
+            f'{"Ratio":>5}'
         )
-        logger.info('=' * 105)
+        logger.info('=' * 145)
 
         for reddit_post in existing_posts:
             # Fetch current post data from Reddit API
@@ -258,7 +265,7 @@ class Command(BaseCommand):
             else:
                 posts_ignored_count += 1
 
-        logger.info('=' * 105)
+        logger.info('=' * 145)
         logger.info(f'Total existing posts tracked: {posts_count}')
 
         return posts_count, comments_count

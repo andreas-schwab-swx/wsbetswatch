@@ -142,7 +142,7 @@ def process_new_post(praw_post, now, scrape_run):
         return False
 
     # -- 2 -- Only process posts created in the PREVIOUS hour
-    # But it can be that the post is very new, if we scrape at 10:05 and the post has been created at 9:55
+    # It can be that the post is very new, if we scrape at 10:05 and the post has been created at 9:55
     current_hour = get_full_hour(now)
     post_created_hour = get_full_hour(post_time)
 
@@ -150,49 +150,52 @@ def process_new_post(praw_post, now, scrape_run):
         log_post_skip(2, praw_post, post_age_hours)
         return False
 
-    # -- 4 -- Skip posts with less than MIN_COMMENTS per hour
-    # min_comments = post_age_hours * RedditScraperConfig.MIN_COMMENTS
-    # if praw_post.num_comments < min_comments:
-    #     log_post_skip(4, praw_post, post_age_hours, min_required=int(min_comments))
-    #     return False
-
     # Get post text and comments for ticker analysis
     post_text = f"{praw_post.title} {praw_post.selftext}"
-    comments_text, comments_data = get_comments_data(praw_post)
+    ## -------------------- ##
+    comments_text, comments_by_id = get_comments_data(praw_post)
 
-    # -- 5 -- Skip posts without comments - they cannot generate snapshots
-    # Snapshots require comment timestamps for distribution calculation
-    if not comments_data:
-        log_post_skip(5, praw_post, post_age_hours, expected=praw_post.num_comments, actual=0)
+    # -- 3 -- Skip posts with 0 comments - they cannot generate snapshots
+    # Is anyway below MIN_COMMENTS
+    if not comments_by_id:
+        log_post_skip(3, praw_post, post_age_hours, expected=praw_post.num_comments, actual=0)
         return False
 
     # Analyze ticker mentions
+    ## -------------------- ##
     ticker_count, ticker_mentions, ticker_post_mentions, ticker_comments_mentions = get_post_ticker_mentions(
         post_text, comments_text
     )
 
-    # -- 6 -- Skip posts with less than TICKER_THRESHOLD mentions
+    # -- 4 -- Skip posts with less than TICKER_THRESHOLD mentions
     if ticker_count < RedditScraperConfig.TICKER_THRESHOLD:
-        log_post_skip(6, praw_post, post_age_hours, ticker_count=ticker_count, min_required=RedditScraperConfig.TICKER_THRESHOLD)
+        log_post_skip(4, praw_post, post_age_hours, ticker_count=ticker_count, min_required=RedditScraperConfig.TICKER_THRESHOLD)
         return False
 
     # Calculate snapshot data structures (without saving to DB yet)
+    ## -------------------- ##
     snapshot_list, distribution, ignored_comments = create_post_snapshots(
-        now, praw_post, comments_data
+        now,
+        praw_post,
+        comments_by_id
     )
     ticker_snapshot_list = create_ticker_mention_snapshots(
-        now, praw_post, ticker_post_mentions, ticker_comments_mentions, comments_data
+        now,
+        praw_post,
+        ticker_post_mentions,
+        ticker_comments_mentions,
+        comments_by_id
     )
 
-    # -- 7 -- Skip if no snapshots could be created (no activity in completed hours)
+    # -- 5 -- Skip if no snapshots could be created (no activity in completed hours)
     if len(snapshot_list) == 0:
-        log_post_skip(7, praw_post, post_age_hours)
+        log_post_skip(5, praw_post, post_age_hours)
         return False
 
-    # -- 3 -- Check average score per active hour (hours with >= MIN_COMMENTS)
+    # -- 6 -- Check average score per active hour (score must be >= MIN_SCORE per hour)
     avg_score_per_hour = praw_post.score / len(distribution)
     if avg_score_per_hour < RedditScraperConfig.MIN_SCORE:
-        log_post_skip(3, praw_post, post_age_hours,
+        log_post_skip(6, praw_post, post_age_hours,
                      avg_score=f'{avg_score_per_hour:.1f}',
                      min_required=RedditScraperConfig.MIN_SCORE,
                      active_hours=len(distribution))
@@ -200,11 +203,11 @@ def process_new_post(praw_post, now, scrape_run):
 
     # Save post and comments to database
     reddit_post = save_post(praw_post, scrape_run)
-    save_comments(comments_data, reddit_post, scrape_run)
+    save_comments(comments_by_id, reddit_post, scrape_run)
 
-    # Save snapshots to database
-    save_post_snapshots(scrape_run, reddit_post, snapshot_list)
-    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list)
+    # Save snapshots to database (pass comments_by_id for performance)
+    save_post_snapshots(scrape_run, reddit_post, snapshot_list, comments_by_id)
+    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list, comments_by_id)
 
     # Log accepted post with distribution info
     log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, distribution, ignored_comments)
@@ -242,9 +245,9 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         snapshot_datetime=current_hour
     ).first()
 
-    # -- 11 -- Snapshot already exists for this hour - skip
+    # -- 10 -- Snapshot already exists for this hour - skip
     if existing_snapshot:
-        log_post_skip(11, praw_post, post_age_hours)
+        log_post_skip(10, praw_post, post_age_hours)
         return False
 
     # Get last snapshot to calculate time delta
@@ -252,119 +255,138 @@ def process_existing_post(reddit_post, praw_post, now, scrape_run):
         post=reddit_post
     ).order_by('-snapshot_datetime').first()
 
-    # -- 12 -- No snapshots found for post (database error)
+    # -- 11 -- No snapshots found for post (database error)
     if not last_snapshot:
-        log_post_skip(12, praw_post, post_age_hours)
+        log_post_skip(11, praw_post, post_age_hours)
         return False
 
     # Calculate time delta since last snapshot (in hours)
     snapshot_delta_hours = int((current_hour - last_snapshot.snapshot_datetime).total_seconds() / 3600)
 
-    # -- 13 -- Validate praw_post data quality
+    # -- 12 -- Validate praw_post data quality
     # Reddit scores can decrease slightly due to vote fuzzing, but massive drops indicate bad data
     # If score dropped by more than 50% or is zero, the API data is likely corrupt
     if praw_post.score == 0 or praw_post.score < (last_snapshot.score * 0.5):
-        log_post_skip(13, praw_post, post_age_hours, api_score=praw_post.score, last_score=last_snapshot.score)
+        log_post_skip(12, praw_post, post_age_hours, api_score=praw_post.score, last_score=last_snapshot.score)
         return False
 
-    # Get post text and comments for ticker analysis
+    # Get post text and comments for ticker analysis (merge DB + API comments)
     post_text = f"{praw_post.title} {praw_post.selftext}"
-    comments_text, comments_data = get_comments_data(praw_post)
+    comments_text, comments_by_id = get_comments_data(praw_post, reddit_post)
 
     # Analyze ticker mentions
     ticker_count, ticker_mentions, ticker_post_mentions, ticker_comments_mentions = get_post_ticker_mentions(
         post_text, comments_text
     )
 
+    # -- 4 -- Skip posts with less than TICKER_THRESHOLD mentions
+    # This check will always be true since we already filtered by TICKER_THRESHOLD when adding the post to the database.
+    #if ticker_count < RedditScraperConfig.TICKER_THRESHOLD:
+    #    log_post_skip(4, praw_post, post_age_hours, ticker_count=ticker_count, min_required=RedditScraperConfig.TICKER_THRESHOLD)
+    #    return False
+
     # Calculate snapshot data structures (without saving to DB yet)
     snapshot_list, distribution, ignored_comments = create_post_snapshots(
-        current_hour,
+        now,
         praw_post,
-        comments_data,
+        comments_by_id,
         from_datetime=last_snapshot.snapshot_datetime
     )
     ticker_snapshot_list = create_ticker_mention_snapshots(
-        current_hour,
+        now,
         praw_post,
         ticker_post_mentions,
         ticker_comments_mentions,
-        comments_data,
+        comments_by_id,
         from_datetime=last_snapshot.snapshot_datetime
     )
 
-    # -- 15 -- Skip if no snapshots could be created (no activity in completed hours)
+    # -- 5 -- Skip if no snapshots could be created (no activity in completed hours)
     if len(snapshot_list) == 0:
-        log_post_skip(15, praw_post, post_age_hours, delta_hours=snapshot_delta_hours)
+        log_post_skip(5, praw_post, post_age_hours, delta_hours=snapshot_delta_hours)
         return False
 
-    # -- 14 -- Check average score delta per active hour (hours with >= MIN_COMMENTS)
+    # -- 6 -- Check average score per active hour (hours with >= MIN_COMMENTS)
     delta_score = int(praw_post.score - last_snapshot.score)
     avg_score_delta_per_hour = delta_score / len(distribution)
     if avg_score_delta_per_hour < RedditScraperConfig.MIN_SCORE:
-        log_post_skip(14, praw_post, post_age_hours,
+        log_post_skip(6, praw_post, post_age_hours,
                      delta_score=delta_score,
                      avg_delta=f'{avg_score_delta_per_hour:.1f}',
                      min_required=RedditScraperConfig.MIN_SCORE,
                      active_hours=len(distribution))
         return False
 
-    # Update post to database
+    # Update post and comments to database
     reddit_post = save_post(praw_post, scrape_run)
+    save_comments(comments_by_id, reddit_post, scrape_run)
 
-    # Save new comments to database (only new ones, duplicates are skipped by reddit_id)
-    save_comments(comments_data, reddit_post, scrape_run)
-
-    # Save snapshots to database
-    save_post_snapshots(scrape_run, reddit_post, snapshot_list)
-    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list)
+    # Save snapshots to database (pass comments_by_id for performance)
+    save_post_snapshots(scrape_run, reddit_post, snapshot_list, comments_by_id)
+    save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list, comments_by_id)
 
     # Log accepted post with distribution info
     log_post_accept(praw_post, post_age_hours, ticker_count, ticker_mentions, distribution, ignored_comments)
     return True
 
 
-def get_comments_data(praw_post):
+def get_comments_data(praw_post, reddit_post=None):
     """
     Extract comments from a Reddit post and return structured data.
 
+    For existing posts, loads comments from DB first and merges with API comments.
+    This ensures we have the complete set of comments accumulated over multiple scrape runs.
+
     Args:
         praw_post: Reddit post object from PRAW
+        reddit_post: Optional RedditPost model instance (for existing posts)
 
     Returns:
-        tuple: (comments_text, comments_data) where:
+        tuple: (comments_text, comments_by_id) where:
             - comments_text: Concatenated string of all comment bodies
-            - comments_data: List of dicts with comment data for database storage
+            - comments_by_id: Dict of {reddit_id: comment_data} for database storage
     """
-    comments_text = []
-    comments_data = []
+    from reddit.models import RedditComment
+
+    # Start with existing DB comments (if any)
+    comments_by_id = {}
+    if reddit_post:
+        db_comments = RedditComment.objects.filter(post=reddit_post).values(
+            'reddit_id', 'parent_id', 'body', 'author', 'created_utc'
+        )
+        for c in db_comments:
+            comments_by_id[c['reddit_id']] = {
+                'reddit_id': c['reddit_id'],
+                'parent_id': c['parent_id'],
+                'body': c['body'],
+                'author': c['author'],
+                'created_utc': c['created_utc'],
+            }
 
     try:
         # Limit to 0 means don't fetch "More Comments" objects (faster)
         praw_post.comments.replace_more(limit=0)
 
-        # Limit to first 1000 comments for performance
-        for i, comment in enumerate(praw_post.comments.list()):
-            if i >= 1000:
-                break
+        # Add/update comments from API (new comments override DB if same ID)
+        for comment in praw_post.comments.list():
             if hasattr(comment, 'body'):
-                comments_text.append(comment.body)
-
-                # Store comment data for later saving
                 comment_time = timestamp_to_utc_datetime(comment.created_utc)
                 parent_id = comment.parent_id.split('_')[1] if hasattr(comment, 'parent_id') else None
 
-                comments_data.append({
+                comments_by_id[comment.id] = {
                     'reddit_id': comment.id,
                     'parent_id': parent_id,
                     'body': comment.body,
                     'author': str(comment.author) if comment.author else '[deleted]',
                     'created_utc': comment_time,
-                })
+                }
 
-        return ' '.join(comments_text), comments_data
+        # Generate comments_text from merged data
+        comments_text = ' '.join(c['body'] for c in comments_by_id.values())
+        return comments_text, comments_by_id
     except Exception:
         # Return empty data on any error (timeout, API error, etc.)
-        return '', []
+        return '', {}
     
 
 def refresh_ticker_aggregates():

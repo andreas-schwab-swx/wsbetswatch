@@ -113,3 +113,51 @@ def get_post_ticker_mentions(post_text, comments_text):
     ticker_count = sum(ticker_mentions.values())
 
     return ticker_count, ticker_mentions, ticker_post_mentions, ticker_comments_mentions
+
+
+def count_ticker_mentions_from_db(reddit_post, snapshot_datetime=None, preloaded_comments=None):
+    """
+    Count ticker mentions from comments stored in database.
+
+    This provides stable, reproducible counts as opposed to API-based counting
+    which returns different comment subsets on each call.
+
+    Args:
+        reddit_post: RedditPost model instance
+        snapshot_datetime: Optional datetime to filter comments (for synthetic snapshots).
+                          If provided, only counts comments created before this hour.
+                          If None, counts all comments in DB.
+        preloaded_comments: Optional dict of {reddit_id: comment_data}.
+                           If provided, filters from this dict instead of querying DB.
+
+    Returns:
+        dict: {ticker_symbol: count} for all mentioned tickers in DB comments
+    """
+    if preloaded_comments is not None:
+        # Use preloaded comments (already fetched from DB)
+        if snapshot_datetime:
+            # Filter by timestamp
+            comments_text = ' '.join(
+                c['body'] for c in preloaded_comments.values()
+                if c['created_utc'] < snapshot_datetime
+            )
+        else:
+            comments_text = ' '.join(c['body'] for c in preloaded_comments.values())
+    else:
+        # Fallback: query DB directly
+        from reddit.models import RedditComment
+
+        if snapshot_datetime:
+            # For synthetic snapshots: only comments created before snapshot hour
+            comments = RedditComment.objects.filter(
+                post=reddit_post,
+                created_utc__lt=snapshot_datetime
+            )
+        else:
+            # For real snapshots: all comments currently in DB
+            comments = RedditComment.objects.filter(post=reddit_post)
+
+        comments_text = ' '.join(comments.values_list('body', flat=True))
+
+    # Count ticker mentions in concatenated text
+    return count_ticker_mentions(comments_text)

@@ -221,7 +221,11 @@ class PostSnapshot(models.Model):
     )
     comments_count = models.IntegerField(
         default=0,
-        help_text='Number of comments at snapshot time'
+        help_text='Number of total comments at snapshot time according to Reddit'
+    )
+    comments_loaded = models.IntegerField(
+        default=0,
+        help_text='Number of comments saved to the database at snapshot time'
     )
     upvote_ratio = models.FloatField(
         default=0.0,
@@ -235,7 +239,11 @@ class PostSnapshot(models.Model):
     )
     comments_delta = models.IntegerField(
         default=0,
-        help_text='Change in comments since previous snapshot'
+        help_text='Change in total comments since previous snapshot'
+    )
+    comments_loaded_delta = models.IntegerField(
+        default=0,
+        help_text='Change in comments saved to the database since previous snapshot'
     )
     upvote_ratio_delta = models.FloatField(
         default=0.0,
@@ -298,7 +306,7 @@ class TickerMentionSnapshot(models.Model):
     )
     comment_mention_count = models.IntegerField(
         default=0,
-        help_text='Number of mentions in all comments'
+        help_text='Number of mentions in all loaded comments'
     )
 
     # Deltas (changes since last snapshot)
@@ -308,7 +316,7 @@ class TickerMentionSnapshot(models.Model):
     )
     comment_mention_delta = models.IntegerField(
         default=0,
-        help_text='Change in comment mentions since previous snapshot'
+        help_text='Change in loaded comment mentions since previous snapshot'
     )
 
     # Data quality flag
