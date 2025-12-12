@@ -137,7 +137,7 @@ def create_post_snapshots(now, praw_post, comments_by_id, from_datetime=None):
     return snapshot_list, distribution, ignored_comments
 
 
-def save_post_snapshots(scrape_run, reddit_post, snapshot_list, comments_by_id=None):
+def save_post_snapshots(scrape_run, reddit_post, snapshot_list):
     """
     Save post snapshots to database from pre-calculated data.
 
@@ -145,7 +145,6 @@ def save_post_snapshots(scrape_run, reddit_post, snapshot_list, comments_by_id=N
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
         snapshot_list: List of tuples (snapshot_datetime, score, comments, upvote_ratio)
-        comments_by_id: Optional dict of {reddit_id: comment_data} for performance (avoids DB queries)
 
     Returns:
         int: Number of snapshots saved
@@ -161,7 +160,7 @@ def save_post_snapshots(scrape_run, reddit_post, snapshot_list, comments_by_id=N
                 self.upvote_ratio = upvote_ratio
 
         synthetic_post = SyntheticPost(score, num_comments, upvote_ratio)
-        save_post_snapshot(scrape_run, reddit_post, snapshot_datetime, synthetic_post, is_synthetic=True, preloaded_comments=comments_by_id)
+        save_post_snapshot(scrape_run, reddit_post, snapshot_datetime, synthetic_post, is_synthetic=True)
         snapshots_saved += 1
 
     return snapshots_saved
@@ -224,7 +223,7 @@ def create_ticker_mention_snapshots(now, praw_post, ticker_post_mentions, ticker
     return ticker_snapshot_list
 
 
-def save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list, comments_by_id=None):
+def save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list):
     """
     Save ticker mention snapshots to database from pre-calculated data.
 
@@ -232,7 +231,6 @@ def save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list,
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
         ticker_snapshot_list: List of tuples (snapshot_datetime, post_mentions_dict, comment_mentions_dict)
-        comments_by_id: Optional dict of {reddit_id: comment_data} for performance (avoids DB queries)
 
     Returns:
         int: Number of snapshots saved
@@ -246,8 +244,7 @@ def save_ticker_mention_snapshots(scrape_run, reddit_post, ticker_snapshot_list,
             snapshot_datetime,
             post_mentions,
             comment_mentions,
-            is_synthetic=True,
-            preloaded_comments=comments_by_id
+            is_synthetic=True
         )
         snapshots_saved += 1
 

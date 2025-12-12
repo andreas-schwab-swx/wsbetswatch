@@ -55,19 +55,17 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
     tomorrow_start = timezone.make_aware(datetime.combine(today_date + timedelta(days=1), datetime.min.time()), local_tz)
 
     hourly_snapshots = TickerMentionSnapshot.objects.filter(
-        snapshot_datetime__gte=yesterday_start,
-        snapshot_datetime__lt=tomorrow_start
+        post__created_utc__gte=yesterday_start,
+        post__created_utc__lt=tomorrow_start
     ).annotate(
-        local_hour=TruncHour('snapshot_datetime', tzinfo=local_tz)
+        local_hour=TruncHour('post__created_utc', tzinfo=local_tz)
     ).values('stock__symbol', 'local_hour').annotate(
         posts_count=Count('post', distinct=True)
     ).order_by('stock__symbol', 'local_hour')
 
-    # Query 2: Daily data for older dates
-    daily_snapshots = TickerMentionSnapshot.objects.filter(
-        snapshot_datetime__lt=yesterday_start
-    ).annotate(
-        local_date=TruncDate('snapshot_datetime', tzinfo=local_tz)
+    # Query 2: Daily data for all dates (including today and yesterday for summary columns)
+    daily_snapshots = TickerMentionSnapshot.objects.annotate(
+        local_date=TruncDate('post__created_utc', tzinfo=local_tz)
     ).values('stock__symbol', 'local_date').annotate(
         posts_count=Count('post', distinct=True)
     ).order_by('stock__symbol', 'local_date')
@@ -130,9 +128,9 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
         'keys': [yesterday_start + timedelta(hours=h) for h in range(23, -1, -1)]
     })
 
-    # Add daily columns for older dates
-    for i in range(days - 2):
-        day_date = yesterday_date - timedelta(days=i + 1)
+    # Add daily columns for all dates (including today and yesterday as summaries)
+    for i in range(days):
+        day_date = today_date - timedelta(days=i)
         if day_date >= daily_start_date:
             date_columns.append({
                 'type': 'daily',

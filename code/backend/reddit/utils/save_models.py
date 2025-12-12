@@ -8,8 +8,10 @@ Provides functions to save Reddit posts, comments, and snapshots to the database
 """
 import logging
 from datetime import timedelta
+from reddit.config import RedditScraperConfig
 from reddit.models import RedditPost, RedditComment, PostSnapshot, TickerMentionSnapshot
 from reddit.utils.datetime_helpers import get_full_hour, timestamp_to_utc_datetime
+from stocks.models import Stock
 
 logger = logging.getLogger('reddit')
 
@@ -63,8 +65,6 @@ def save_comments(comments_by_id, reddit_post, scrape_run):
     Returns:
         int: Number of comments saved
     """
-    from reddit.config import RedditScraperConfig
-
     # Calculate cutoff: TRACKING_WINDOW_HOURS after post creation
     cutoff = reddit_post.created_utc + timedelta(hours=RedditScraperConfig.TRACKING_WINDOW_HOURS)
 
@@ -91,7 +91,7 @@ def save_comments(comments_by_id, reddit_post, scrape_run):
     return comments_saved
 
 
-def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=False, preloaded_comments=None):
+def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=False):
     """
     Save a single PostSnapshot to database.
 
@@ -101,7 +101,6 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
         now: DateTime for this snapshot (will be rounded to full hour)
         praw_post: Reddit post object from PRAW
         is_synthetic: Whether this is a synthetic snapshot (default: False)
-        preloaded_comments: Optional dict of {reddit_id: comment_data} for performance
 
     Returns:
         PostSnapshot: Saved snapshot instance
@@ -116,29 +115,16 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
     ).order_by('-snapshot_datetime').first()
 
     # Count comments stored in DB for this post
-    if preloaded_comments is not None:
-        # Use preloaded comments (already fetched from DB)
-        if is_synthetic:
-            # For synthetic snapshots, count comments created before snapshot hour
-            comments_loaded = sum(
-                1 for c in preloaded_comments.values()
-                if c['created_utc'] < snapshot_datetime
-            )
-        else:
-            # For real snapshots, count all comments
-            comments_loaded = len(preloaded_comments)
+    if is_synthetic:
+        # For synthetic snapshots, count comments created before snapshot hour
+        # Snapshot at 14:00 includes comments from 13:00-13:59:59 and earlier
+        comments_loaded = RedditComment.objects.filter(
+            post=reddit_post,
+            created_utc__lt=snapshot_datetime
+        ).count()
     else:
-        # Fallback: query DB directly
-        if is_synthetic:
-            # For synthetic snapshots, count comments created before snapshot hour
-            # Snapshot at 14:00 includes comments from 13:00-13:59:59 and earlier
-            comments_loaded = RedditComment.objects.filter(
-                post=reddit_post,
-                created_utc__lt=snapshot_datetime
-            ).count()
-        else:
-            # For real snapshots, count all comments currently in DB
-            comments_loaded = RedditComment.objects.filter(post=reddit_post).count()
+        # For real snapshots, count all comments currently in DB
+        comments_loaded = RedditComment.objects.filter(post=reddit_post).count()
 
     # Calculate deltas
     if previous_snapshot:
@@ -174,45 +160,30 @@ def save_post_snapshot(scrape_run, reddit_post, now, praw_post, is_synthetic=Fal
     return snapshot
 
 
-def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, is_synthetic=False, preloaded_comments=None):
+def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_mentions, ticker_comments_mentions, is_synthetic=False):
     """
     Save TickerMentionSnapshot entries to database for all mentioned tickers.
 
     Resolves aliases to primary stocks and aggregates counts. For example, if both
     BTC and BITCOIN are mentioned, their counts are summed under the primary stock BITCOIN.
 
-    Note: comment_mention_count is calculated from DB-stored comments for consistency,
-    not from the ticker_comments_mentions parameter (which comes from unstable API data).
-
     Args:
         scrape_run: ScrapeRun instance
         reddit_post: RedditPost model instance
         now: DateTime for this snapshot (will be rounded to full hour)
         ticker_post_mentions: Dict of {ticker_symbol: count} for post mentions
-        ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions (ignored, kept for API compatibility)
+        ticker_comments_mentions: Dict of {ticker_symbol: count} for comment mentions
         is_synthetic: Whether this is a synthetic snapshot (default: False)
-        preloaded_comments: Optional dict of {reddit_id: comment_data} for performance
 
     Returns:
         int: Number of snapshots created
     """
-    from stocks.models import Stock
-    from reddit.utils.ticker import count_ticker_mentions_from_db
-
     # Round to full hour
     snapshot_datetime = get_full_hour(now)
     snapshots_created = 0
 
-    # Get comment mentions from DB (stable source) instead of API (unstable)
-    if is_synthetic:
-        # For synthetic snapshots: count only comments up to end of snapshot hour
-        db_comment_mentions = count_ticker_mentions_from_db(reddit_post, snapshot_datetime, preloaded_comments)
-    else:
-        # For real snapshots: count all comments currently in DB
-        db_comment_mentions = count_ticker_mentions_from_db(reddit_post, preloaded_comments=preloaded_comments)
-
-    # Get all unique tickers from post mentions and DB comment mentions
-    all_tickers = set(ticker_post_mentions.keys()) | set(db_comment_mentions.keys())
+    # Get all unique tickers from post and comment mentions
+    all_tickers = set(ticker_post_mentions.keys()) | set(ticker_comments_mentions.keys())
 
     # Resolve aliases and aggregate counts by primary stock
     primary_stock_mentions = {}  # {primary_stock: {'post': count, 'comment': count}}
@@ -229,7 +200,7 @@ def save_ticker_mention_snapshot(scrape_run, reddit_post, now, ticker_post_menti
 
         # Get counts for this ticker (alias or primary)
         post_count = ticker_post_mentions.get(ticker_symbol, 0)
-        comment_count = db_comment_mentions.get(ticker_symbol, 0)
+        comment_count = ticker_comments_mentions.get(ticker_symbol, 0)
 
         # Aggregate counts under primary stock
         if primary_stock not in primary_stock_mentions:

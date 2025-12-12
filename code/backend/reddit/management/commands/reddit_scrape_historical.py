@@ -19,7 +19,7 @@ WORKFLOW OVERVIEW:
 2. PROCESS HISTORICAL POSTS (Phase 2):
    - Processes collected posts from memory
    - For each post:
-     * Check if already in database → skip if exists
+     * Check if already in database -> skip if exists
      * Fetch full post data from Reddit API
      * Calculate activity period based on real comment timestamps
      * Use process_new_post() with synthetic "now" time
@@ -30,19 +30,19 @@ WORKFLOW OVERVIEW:
    - Finds newest comment timestamp within first 1000 comments
    - Calculates: activity_hours = (newest_comment - post_created) / 3600
    - Limits activity to TRACKING_WINDOW_HOURS from config
-   - Example: Post with comments over max period → activity capped at TRACKING_WINDOW_HOURS
+   - Example: Post with comments over max period -> activity capped at TRACKING_WINDOW_HOURS
 
 4. SYNTHETIC "NOW" TIME:
    - Instead of using today's date, calculates: now = post_created + activity_hours
    - This ensures filters work correctly for historical posts
-   - Example: Post created Jan 15, activity 5 days → now = Jan 20
+   - Example: Post created Jan 15, activity 5 days -> now = Jan 20
    - Allows process_new_post() to create realistic synthetic snapshots
 
 5. SYNTHETIC SNAPSHOTS:
    - process_new_post() creates snapshots via create_post_snapshots()
    - Uses real comment timestamps to calculate activity distribution per hour
    - Score/comments distributed proportionally across active hours
-   - Limited to TRACKING_WINDOW_HOURS from config
+   - Only hours with >= MIN_COMMENTS are included in distribution
    - Marked with is_synthetic=True
 
 6. FILTERING:
@@ -55,14 +55,6 @@ WORKFLOW OVERVIEW:
    - Refreshes hourly ticker aggregate materialized view after processing
    - Ensures aggregated statistics include historical data
    - Runs before completing scrape run
-
-UNIFIED WORKFLOW BENEFITS:
-===========================
-- Single command execution: Collection and processing in one go
-- No database storage for intermediate data (memory-efficient)
-- Deduplication across all collection sources
-- Historical posts from HISTORICAL_TIME_WINDOW_DAYS only
-- Uses RedditScraperConfig constants for consistency
 
 CONFIGURATION:
 ==============
@@ -87,12 +79,14 @@ from reddit.utils.scraping import (
     get_comments_data,
     refresh_ticker_aggregates
 )
+from reddit.utils.scraping_historical import collect_historical_posts
 
 logger = logging.getLogger('reddit')
 
 
 class Command(BaseCommand):
     help = 'Collect and process historical Reddit posts from r/wallstreetbets'
+
 
     def handle(self, *args, **options):
         """
@@ -115,7 +109,7 @@ class Command(BaseCommand):
         logger.info('=' * 80)
 
         post_limit = 1000
-        collected_posts = self.collect_post_ids(subreddit, post_limit)
+        collected_posts, _ = collect_historical_posts(subreddit, post_limit)
 
         if not collected_posts:
             logger.info('No posts collected.')
@@ -138,12 +132,15 @@ class Command(BaseCommand):
         logger.info('=' * 135)
 
         # Phase 2: Process historical posts
-        processed_count, skipped_count = self.reddit_scrape_historical(subreddit, scrape_run, collected_posts)
+        processed_count, skipped_count, comments_count = self.process_historical_posts(
+            subreddit, scrape_run, collected_posts
+        )
 
         # Summary
         logger.info('=' * 135)
         logger.info(f'Processed: {processed_count} posts')
         logger.info(f'Skipped: {skipped_count} posts (already in DB or filtered out)')
+        logger.info(f'Comments: {comments_count}')
         logger.info('=' * 135)
 
         # Refresh materialized view before completing scrape run
@@ -152,143 +149,11 @@ class Command(BaseCommand):
         logger.info('Hourly ticker aggregate view refreshed')
 
         # Complete scrape run
-        complete_scrape_run(scrape_run, processed_count, 0, 'completed')
+        complete_scrape_run(scrape_run, processed_count, comments_count, 'completed')
         logger.info(f'Scrape run {scrape_run.run_id} completed')
 
 
-    def collect_post_ids(self, subreddit, post_limit):
-        """
-        Collect post IDs from multiple Reddit sources.
-
-        Args:
-            subreddit: PRAW subreddit instance
-            post_limit: Maximum posts to collect per source
-
-        Returns:
-            list: List of post dictionaries with reddit_id, created_utc, score, title
-        """
-        # Define all collection strategies
-        strategies = [
-            ('hot', None, 'Currently trending posts'),
-            ('rising', None, 'Rising posts'),
-            ('top', 'year', 'Top posts of the year'),
-            ('top', 'month', 'Top posts of the month'),
-            ('top', 'week', 'Top posts of the week'),
-            ('top', 'all', 'Top posts of all time'),
-            ('controversial', 'year', 'Controversial posts of the year'),
-            ('controversial', 'month', 'Controversial posts of the month'),
-            ('controversial', 'week', 'Controversial posts of the week'),
-            ('controversial', 'all', 'Controversial posts of all time'),
-        ]
-
-        all_posts = []
-        seen_ids = set()
-        total_collected = 0
-        total_duplicates = 0
-        total_skipped = 0
-
-        for mode, time_filter, description in strategies:
-            logger.info(f'\nCollecting: {description}')
-            logger.info('-' * 80)
-
-            posts, duplicates, skipped = self.collect_from_source(
-                subreddit, mode, time_filter, post_limit, seen_ids
-            )
-
-            all_posts.extend(posts)
-            seen_ids.update(p['reddit_id'] for p in posts)
-
-            total_collected += len(posts)
-            total_duplicates += duplicates
-            total_skipped += skipped
-
-            logger.info(f'  Result: {len(posts)} new, {duplicates} duplicates, {skipped} skipped')
-
-        logger.info('=' * 80)
-        logger.info(f'Total collected (unique): {total_collected}')
-        logger.info(f'Total duplicates: {total_duplicates}')
-        logger.info(f'Total skipped (low score/old): {total_skipped}')
-
-        return all_posts
-
-
-    def collect_from_source(self, subreddit, mode, time_filter, limit, seen_ids):
-        """
-        Collect post IDs from a specific Reddit source.
-
-        Args:
-            subreddit: PRAW subreddit instance
-            mode: Collection mode (hot, top, controversial, etc.)
-            time_filter: Time filter for top/controversial (year, month, etc.)
-            limit: Maximum posts to collect
-            seen_ids: Set of already collected post IDs to detect duplicates
-
-        Returns:
-            Tuple of (posts_list, duplicate_count, skipped_count) where:
-                - posts_list: List of post dicts with reddit_id, created_utc, score, title
-                - duplicate_count: Number of duplicate posts encountered
-                - skipped_count: Number of posts skipped due to filters
-        """
-        posts_list = []
-        duplicates = 0
-        skipped = 0
-        skipped_old = 0
-
-        # Calculate cutoff date (only posts from HISTORICAL_TIME_WINDOW_DAYS)
-        now = datetime.now(dt_timezone.utc)
-        cutoff_date = now - timedelta(days=RedditScraperConfig.HISTORICAL_TIME_WINDOW_DAYS)
-
-        try:
-            # Get posts based on mode
-            if mode == 'hot':
-                posts = subreddit.hot(limit=limit)
-            elif mode == 'rising':
-                posts = subreddit.rising(limit=limit)
-            elif mode == 'top':
-                posts = subreddit.top(time_filter=time_filter, limit=limit)
-            elif mode == 'controversial':
-                posts = subreddit.controversial(time_filter=time_filter, limit=limit)
-            else:
-                logger.warning(f'Unknown mode: {mode}')
-                return [], 0, 0
-
-            # Collect post IDs
-            for post in posts:
-                post_time = datetime.fromtimestamp(post.created_utc, tz=dt_timezone.utc)
-
-                # Skip posts older than HISTORICAL_TIME_WINDOW_DAYS
-                if post_time < cutoff_date:
-                    skipped_old += 1
-                    continue
-
-                # Skip posts with low score
-                if post.score < RedditScraperConfig.MIN_SCORE:
-                    skipped += 1
-                    continue
-
-                # Check for duplicates
-                if post.id in seen_ids:
-                    duplicates += 1
-                    continue
-
-                # Add post to list
-                posts_list.append({
-                    'reddit_id': post.id,
-                    'created_utc': post_time,
-                    'score': post.score,
-                    'title': post.title[:500]
-                })
-
-        except Exception as e:
-            logger.error(f'Error collecting from {mode} ({time_filter}): {e}')
-
-        if skipped_old > 0:
-            logger.info(f'  Skipped {skipped_old} posts older than {RedditScraperConfig.HISTORICAL_TIME_WINDOW_DAYS} days')
-
-        return posts_list, duplicates, skipped
-
-
-    def reddit_scrape_historical(self, subreddit, scrape_run, collected_posts):
+    def process_historical_posts(self, subreddit, scrape_run, collected_posts):
         """
         Process historical posts from collected list.
 
@@ -298,10 +163,11 @@ class Command(BaseCommand):
             collected_posts: List of post dicts with reddit_id, created_utc, score, title
 
         Returns:
-            tuple: (processed_count, skipped_count)
+            tuple: (processed_count, skipped_count, comments_count)
         """
         processed_count = 0
         skipped_count = 0
+        comments_count = 0
 
         for post_data in collected_posts:
             # Check if post already exists in database
@@ -329,33 +195,27 @@ class Command(BaseCommand):
             # Calculate activity duration from comment timestamps
             if comments_data:
                 # Find newest comment timestamp
-                newest_comment_time = max(comment['created_utc'] for comment in comments_data)
+                newest_comment_time = max(c['created_utc'] for c in comments_data.values())
                 # Calculate activity duration in hours
                 activity_hours = (newest_comment_time - post_time).total_seconds() / 3600
                 # Limit to TRACKING_WINDOW_HOURS from config
                 activity_hours = min(activity_hours, RedditScraperConfig.TRACKING_WINDOW_HOURS)
                 # Use at least 1 hour if there are comments
                 activity_hours = max(activity_hours, 1.0)
-
-                # Log activity period
-                logger.info(
-                    f'  → {post_data["reddit_id"]}: {len(comments_data)} comments, '
-                    f'activity: {activity_hours:.1f}h ({activity_hours/24:.1f}d), '
-                    f'newest: {newest_comment_time.strftime("%Y-%m-%d %H:%M")}'
-                )
             else:
                 # No comments - use 1 hour as minimum
                 activity_hours = 1.0
-                logger.info(f'  → {post_data["reddit_id"]}: no comments, using 1 hour')
 
             # Calculate synthetic "now" based on actual post activity period
             now = post_time + timedelta(hours=activity_hours)
 
             # Process new post (filter, analyze, save to database)
             # process_new_post() creates hourly snapshots with synthetic timestamps
-            if process_new_post(praw_post, now, scrape_run):
+            success, post_comments = process_new_post(praw_post, now, scrape_run)
+            if success:
                 processed_count += 1
+                comments_count += post_comments
             else:
                 skipped_count += 1
 
-        return processed_count, skipped_count
+        return processed_count, skipped_count, comments_count

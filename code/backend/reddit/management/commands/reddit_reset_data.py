@@ -14,7 +14,6 @@ from reddit.models import (
     PostSnapshot,
     TickerMentionSnapshot,
     ScrapeRun,
-    PostQueue,
     HourlyTickerAggregate,
 )
 from stocks.models import Stock
@@ -50,7 +49,7 @@ class Command(BaseCommand):
                 )
             )
             self.stdout.write(
-                'This will delete ALL Reddit posts, snapshots, queue, scrape runs AND stocks.'
+                'This will delete ALL Reddit posts, snapshots, scrape runs AND stocks.'
             )
             return
 
@@ -61,7 +60,6 @@ class Command(BaseCommand):
         post_snapshots_count = PostSnapshot.objects.count()
         ticker_snapshots_count = TickerMentionSnapshot.objects.count()
         scrape_runs_count = ScrapeRun.objects.count()
-        queue_count = PostQueue.objects.count()
         stocks_count = Stock.objects.count()
 
         logger.info(f'Found:')
@@ -69,7 +67,6 @@ class Command(BaseCommand):
         logger.info(f'  - {post_snapshots_count} post snapshots')
         logger.info(f'  - {ticker_snapshots_count} ticker mention snapshots')
         logger.info(f'  - {scrape_runs_count} scrape runs')
-        logger.info(f'  - {queue_count} queue items')
         logger.info(f'  - {stocks_count} stocks')
 
         # Delete all data (cascades handle related objects)
@@ -78,9 +75,6 @@ class Command(BaseCommand):
 
         logger.info('Deleting all scrape runs...')
         ScrapeRun.objects.all().delete()
-
-        logger.info('Deleting post queue...')
-        PostQueue.objects.all().delete()
 
         #logger.info('Deleting all stocks...')
         #Stock.objects.all().delete()

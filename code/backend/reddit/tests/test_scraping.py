@@ -383,7 +383,7 @@ class ProcessNewPostTest(TestCase):
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         # Verify
-        self.assertTrue(result)  # Snapshot created means True
+        self.assertTrue(result[0])  # Snapshot created means True
         mock_save_post.assert_called_once()
         mock_save_comments.assert_called_once()
         mock_create_post_snapshots.assert_called_once()
@@ -411,7 +411,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -431,7 +431,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
@@ -443,7 +443,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
     @patch('reddit.utils.scraping.get_comments_data')
@@ -464,7 +464,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.save_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.save_post_snapshots')
@@ -509,7 +509,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
-        self.assertTrue(result)
+        self.assertTrue(result[0])
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
         mock_save_post_snapshots.assert_called_once()
@@ -527,7 +527,7 @@ class ProcessNewPostTest(TestCase):
         result = process_new_post(mock_post, self.now, self.scrape_run)
 
         # Post is in current hour, should be skipped immediately (no processing)
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.save_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.save_post_snapshots')
@@ -567,7 +567,7 @@ class ProcessNewPostTest(TestCase):
 
         result = process_new_post(mock_post, test_now, self.scrape_run)
 
-        self.assertTrue(result)
+        self.assertTrue(result[0])
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
         mock_save_post_snapshots.assert_called_once()
@@ -705,7 +705,7 @@ class ProcessExistingPostTest(TestCase):
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        self.assertTrue(result)
+        self.assertTrue(result[0])
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
 
@@ -726,7 +726,7 @@ class ProcessExistingPostTest(TestCase):
         result = process_existing_post(post_without_snapshot, mock_post, self.now, self.scrape_run)
 
         # Should return False and log error
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     def test_skip_if_snapshot_already_exists(self):
         """Test skipping if snapshot for current hour already exists."""
@@ -745,7 +745,7 @@ class ProcessExistingPostTest(TestCase):
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -764,7 +764,7 @@ class ProcessExistingPostTest(TestCase):
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_post_snapshots')
     @patch('reddit.utils.scraping.get_post_ticker_mentions')
@@ -781,7 +781,7 @@ class ProcessExistingPostTest(TestCase):
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
@@ -826,7 +826,7 @@ class ProcessExistingPostTest(TestCase):
 
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
-        self.assertTrue(result)
+        self.assertTrue(result[0])
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()
 
@@ -847,7 +847,7 @@ class ProcessExistingPostTest(TestCase):
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         # Should return False - post not popular anymore
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
@@ -876,7 +876,7 @@ class ProcessExistingPostTest(TestCase):
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         # Should return False - no new completed hour
-        self.assertFalse(result)
+        self.assertFalse(result[0])
 
     @patch('reddit.utils.scraping.create_ticker_mention_snapshots')
     @patch('reddit.utils.scraping.create_post_snapshots')
@@ -927,6 +927,6 @@ class ProcessExistingPostTest(TestCase):
         result = process_existing_post(self.reddit_post, mock_post, self.now, self.scrape_run)
 
         # Should return True - smoothing window allows snapshot
-        self.assertTrue(result)
+        self.assertTrue(result[0])
         mock_create_post_snapshots.assert_called_once()
         mock_create_ticker_snapshots.assert_called_once()

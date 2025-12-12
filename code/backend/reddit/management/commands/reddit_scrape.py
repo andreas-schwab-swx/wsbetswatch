@@ -41,7 +41,7 @@ WORKFLOW OVERVIEW:
        - Distributes score/comments over ALL hours since post creation
        - Uses comment timestamps to calculate hourly distribution
        - Example: Post 5h old → creates 5 synthetic snapshots (1 per hour)
-       - All hours included (no MIN_COMMENTS threshold per hour)
+       - Only hours with >= MIN_COMMENTS are included in distribution
        - Marked with is_synthetic=True
 
    4b. For EXISTING posts (process_existing_post):
@@ -92,11 +92,7 @@ class Command(BaseCommand):
     # Import configuration from central config
     TIME_WINDOW_HOURS = RedditScraperConfig.TIME_WINDOW_HOURS
     TRACKING_WINDOW_HOURS = RedditScraperConfig.TRACKING_WINDOW_HOURS
-    MIN_SCORE = RedditScraperConfig.MIN_SCORE
     MIN_COMMENTS = RedditScraperConfig.MIN_COMMENTS
-    TICKER_THRESHOLD = RedditScraperConfig.TICKER_THRESHOLD
-    RATE_LIMIT_PAUSE = RedditScraperConfig.RATE_LIMIT_PAUSE
-    BATCH_SIZE = RedditScraperConfig.BATCH_SIZE
 
 
     def handle(self, *args, **options):
@@ -116,8 +112,12 @@ class Command(BaseCommand):
 
         try:
             # Scrape posts and collect metrics
-            posts_count, comments_count = self.scrape_new_posts(scrape_run)
-            posts_count, comments_count = self.scrape_existing_posts(scrape_run)
+            new_posts, new_comments = self.scrape_new_posts(scrape_run)
+            existing_posts, existing_comments = self.scrape_existing_posts(scrape_run)
+
+            # Sum up totals
+            posts_count = new_posts + existing_posts
+            comments_count = new_comments + existing_comments
 
             # Refresh materialized view before completing scrape run
             logger.info('Refreshing hourly ticker aggregate view...')
@@ -188,8 +188,10 @@ class Command(BaseCommand):
             
             ## -------------------- ##
             # Process post (all filtering and logging happens in process_new_post)
-            if process_new_post(praw_post, now, scrape_run):
+            success, post_comments = process_new_post(praw_post, now, scrape_run)
+            if success:
                 posts_count += 1
+                comments_count += post_comments
             else:
                 posts_ignored_count += 1
 
@@ -260,8 +262,10 @@ class Command(BaseCommand):
                 continue
 
             # Process existing post (check activity, create snapshot if needed)
-            if process_existing_post(reddit_post, praw_post, now, scrape_run):
+            success, post_comments = process_existing_post(reddit_post, praw_post, now, scrape_run)
+            if success:
                 posts_count += 1
+                comments_count += post_comments
             else:
                 posts_ignored_count += 1
 
@@ -269,43 +273,3 @@ class Command(BaseCommand):
         logger.info(f'Total existing posts tracked: {posts_count}')
 
         return posts_count, comments_count
-
-
-
-
-    def print_results(self, posts_count, ticker_counts, ticker_scores, ticker_ratios, pcomments_count):
-        """
-        Print scraping results with ticker statistics.
-
-        Args:
-            posts_count: Total number of relevant posts analyzed
-            ticker_counts: Dictionary of ticker mention counts
-            ticker_scores: Dictionary of total scores per ticker
-            ticker_ratios: Dictionary of upvote ratios per ticker
-            pcomments_count: Dictionary of total comments per ticker (per post)
-        """
-        # Filter tickers with more than threshold mentions
-        filtered_tickers = {ticker: count for ticker, count in ticker_counts.items() if count >= self.MENTION_THRESHOLD}
-
-        logger.info(f'Scraped {posts_count} posts (with score >= {self.MIN_SCORE}) from last {self.TIME_WINDOW_DAYS} days')
-        logger.info(f'Tickers mentioned at least {self.MENTION_THRESHOLD} times:')
-
-        if filtered_tickers:
-            for ticker, count in sorted(filtered_tickers.items(), key=lambda x: x[1], reverse=True):
-                avg_score = ticker_scores[ticker] / ticker_counts[ticker] if ticker_counts[ticker] > 0 else 0
-                total_score = ticker_scores[ticker]
-                avg_ratio = sum(ticker_ratios[ticker]) / len(ticker_ratios[ticker]) if ticker_ratios[ticker] else 0
-                total_comments = pcomments_count[ticker]
-
-                # Calculate controversy indicator (low ratio = controversial)
-                controversy = 'CONTROVERSIAL' if avg_ratio < 0.7 and total_comments > 50 else ''
-
-                logger.info(
-                    f'  {ticker}: {count} mentions | '
-                    f'score: {total_score} (avg: {avg_score:.0f}) | '
-                    f'ratio: {avg_ratio:.0%} | '
-                    f'comments: {total_comments} '
-                    f'{controversy}'
-                )
-        else:
-            logger.info(f'  No tickers found with more than {self.MENTION_THRESHOLD} mentions')
