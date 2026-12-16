@@ -83,6 +83,12 @@ LOGGING = {
             'format': '{message}',
             'style': '{',
         },
+        # Log file entries need timestamps, console output goes to journald which adds its own
+        'timestamped': {
+            'format': '{asctime} {levelname:<8} {name}: {message}',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+            'style': '{',
+        },
     },
 
 
@@ -95,7 +101,7 @@ LOGGING = {
             'filename': f'{LOG_DIR}/wsbetswatch.log',
             'maxBytes': 1024 * 1024 * 15,  # 15MB
             'backupCount': 10,
-            'formatter': 'verbose',
+            'formatter': 'timestamped',
         },
         'console': {
             'level': 'INFO',

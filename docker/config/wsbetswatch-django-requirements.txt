@@ -12,6 +12,9 @@ pygments
 webauthn
 Werkzeug
 
+# WSGI server (production, systemd unit wsbetswatch-gunicorn.service)
+gunicorn
+
 # Web scraping
 requests
 beautifulsoup4
@@ -22,6 +25,8 @@ praw
 
 # Scientific computing (for Beta distribution in historical scraping)
 scipy
+# Imported directly by reddit/utils/heatmap_colors.py
+numpy
 
 # Vector database
 chromadb
