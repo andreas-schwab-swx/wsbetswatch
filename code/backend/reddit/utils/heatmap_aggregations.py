@@ -12,6 +12,27 @@ from ..models import TickerMentionSnapshot
 from .heatmap_colors import get_heatmap_color_linear, get_heatmap_color_sqrt, get_heatmap_color_log_elastic
 
 
+def _empty_heatmap_result():
+    """
+    Build an empty heatmap result containing every key the view expects.
+
+    Used whenever no ticker mention data is available (e.g. on a fresh
+    database before the first scrape run), so the view and template can
+    render an empty state instead of failing with a KeyError.
+
+    Returns:
+        dict: Contains empty dates, tickers, columns and ticker_rows lists
+            and a global_max of 0
+    """
+    return {
+        'dates': [],
+        'tickers': [],
+        'columns': [],
+        'ticker_rows': [],
+        'global_max': 0,
+    }
+
+
 def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', sort_by='daily_max'):
     """
     Aggregate ticker data by number of posts mentioning each ticker.
@@ -25,18 +46,12 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
         sort_by: Sorting strategy ('daily_max' or 'total')
 
     Returns:
-        dict: Contains dates, tickers, heatmap_data, and global_max
+        dict: Contains dates, tickers, columns, ticker_rows and global_max
     """
     # Get latest available snapshot
     latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0,
-            'date_columns': []
-        }
+        return _empty_heatmap_result()
 
     # Get current timezone (set by TimezoneMiddleware from user's browser)
     local_tz = timezone.get_current_timezone()
@@ -96,13 +111,7 @@ def get_heatmap_data_posts_count(days=21, top_n=None, color_mode='log_elastic', 
         ticker_data[ticker][local_date] = posts_count
 
     if not ticker_data:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0,
-            'date_columns': []
-        }
+        return _empty_heatmap_result()
 
     # Build date_columns structure with hourly and daily columns
     date_columns = []
@@ -262,17 +271,12 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
         sort_by: Sorting strategy ('daily_max' or 'total')
 
     Returns:
-        dict: Contains dates, tickers, heatmap_data, and global_max
+        dict: Contains dates, tickers, columns, ticker_rows and global_max
     """
     # Get latest available date
     latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0
-        }
+        return _empty_heatmap_result()
 
     # Get current timezone (set by TimezoneMiddleware from user's browser)
     # Falls back to settings.TIME_ZONE if not set
@@ -301,12 +305,7 @@ def get_heatmap_data_posts_comments(days=21, top_n=None, color_mode='log_elastic
 
     # Determine date range from actual data
     if not ticker_data:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0
-        }
+        return _empty_heatmap_result()
 
     # Get max date from ticker_data (already in local timezone)
     all_dates = set()
@@ -349,19 +348,14 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
         color_mode: Color scaling mode ('log_elastic' or 'linear')
 
     Returns:
-        dict: Contains dates, tickers, heatmap_data, and global_max
+        dict: Contains dates, tickers, columns, ticker_rows and global_max
     """
     from ..models import PostSnapshot
 
     # Get latest available date
     latest_snapshot = TickerMentionSnapshot.objects.order_by('-snapshot_datetime').first()
     if not latest_snapshot:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0
-        }
+        return _empty_heatmap_result()
 
     # Get current timezone (set by TimezoneMiddleware from user's browser)
     # Falls back to settings.TIME_ZONE if not set
@@ -393,12 +387,7 @@ def get_heatmap_data_score(days=21, top_n=None, color_mode='log_elastic', sort_b
 
     # Determine date range from actual data
     if not ticker_data:
-        return {
-            'dates': [],
-            'tickers': [],
-            'heatmap_data': [],
-            'global_max': 0
-        }
+        return _empty_heatmap_result()
 
     # Get max date from ticker_data (already in local timezone)
     all_dates = set()

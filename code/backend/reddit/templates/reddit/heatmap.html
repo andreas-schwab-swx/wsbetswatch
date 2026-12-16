@@ -52,6 +52,11 @@
 </div>
 
 <div class="row">
+    {% if not ticker_rows %}
+    <div class="alert alert-info" role="alert">
+        No ticker data available for the selected filter yet. Data appears here after the next scrape run.
+    </div>
+    {% else %}
     <div class="table-responsive overflow-y-hidden">
         <table class="table table-bordered table-sm heatmap-table">
         <thead>
@@ -86,6 +91,7 @@
         </tbody>
         </table>
     </div>
+    {% endif %}
 </div>
 {% endblock %}
 
