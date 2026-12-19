@@ -7,14 +7,21 @@ These settings are optimized for production deployment.
 from .settings import *
 
 
+# Required environment variables check for production
+# Throws error if any required vars are missing
+REQUIRED_ENV_VARS = [
+    'STATIC_ROOT',
+    'MEDIA_ROOT',
+]
+check_required_env_vars(REQUIRED_ENV_VARS)
+
+
 
 
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = env('SECRET_KEY')
 
 ALLOWED_HOSTS = [
     'wsbetswat.ch',
@@ -72,8 +79,7 @@ STATIC_ROOT = env('STATIC_ROOT')
 MEDIA_URL = '/media/'
 MEDIA_ROOT = env('MEDIA_ROOT')
 
-# Logging configuration for production
-LOG_DIR = env('LOG_DIR')
+# Logging configuration for production (LOG_DIR from settings.py)
 
 LOGGING = {
     'version': 1,

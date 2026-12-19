@@ -2,16 +2,63 @@
 Django settings for wsbetswatch_django project.
 
 Base settings shared across all environments.
+Environment-specific settings are in settings_dev.py and settings_prod.py.
+
+All configuration must be provided via environment variables.
+Missing required environment variables will raise an error.
 """
 
+import os
 from pathlib import Path
 
+import environ
 
-# Import env from __init__.py (already initialized and .env loaded)
-from . import env
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+
+# Initialize environment variables; all values must be explicitly set
+env = environ.Env()
+
+
+# Required environment variables check
+# Throws error if any required vars are missing
+REQUIRED_ENV_VARS = [
+    'SECRET_KEY',
+    'DB_NAME',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_HOST',
+    'DB_PORT',
+    'REDDIT_CLIENT_ID',
+    'REDDIT_CLIENT_SECRET',
+    'REDDIT_USER_AGENT',
+    'DATA_DIR',
+    'LOG_DIR',
+]
+
+
+def check_required_env_vars(required_env_vars=REQUIRED_ENV_VARS):
+    """
+    Stop the start when a required environment variable is missing or empty.
+
+    Args:
+        required_env_vars: Names of the variables that must be set and non-empty
+
+    Raises:
+        ValueError: Naming every missing or empty variable
+    """
+    missing = [var for var in required_env_vars if not os.environ.get(var)]
+    if missing:
+        raise ValueError(f"Required environment variables missing or empty: {', '.join(missing)}")
+
+
+check_required_env_vars(REQUIRED_ENV_VARS)
+
+
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = env('SECRET_KEY')
 
 
 # Application definition
@@ -150,9 +197,13 @@ CSRF_COOKIE_HTTPONLY = False
 REDDIT_CLIENT_ID = env('REDDIT_CLIENT_ID')
 REDDIT_CLIENT_SECRET = env('REDDIT_CLIENT_SECRET')
 REDDIT_USER_AGENT = env('REDDIT_USER_AGENT')
-REDDIT_USERNAME = env('REDDIT_USERNAME')
-REDDIT_PASSWORD = env('REDDIT_PASSWORD')
+# Optional: a script app logs in with them; without them the API is read-only
+REDDIT_USERNAME = env('REDDIT_USERNAME', default='')
+REDDIT_PASSWORD = env('REDDIT_PASSWORD', default='')
 
 
 # Data directories
 DATA_DIR = env('DATA_DIR')
+
+# Log directory: the file handlers of settings_dev.py and settings_prod.py write here
+LOG_DIR = env('LOG_DIR')

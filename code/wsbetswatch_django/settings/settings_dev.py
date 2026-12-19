@@ -13,8 +13,6 @@ INSTALLED_APPS.append('django_extensions')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = env('SECRET_KEY', default='django-insecure-^q)b%(@1@dn29z+edqz)_e0z*460+&tj1tkvtg8+1m(0x-s(xc')
 
 ALLOWED_HOSTS = [
     'localhost',
@@ -67,8 +65,7 @@ STATIC_ROOT = env('STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))
 MEDIA_URL = '/media/'
 MEDIA_ROOT = env('MEDIA_ROOT', default=str(BASE_DIR / 'media'))
 
-# Logging configuration for development
-LOG_DIR = env('LOG_DIR', default='/var/log/wsbetswatch')
+# Logging configuration for development (LOG_DIR from settings.py)
 
 LOGGING = {
     'version': 1,

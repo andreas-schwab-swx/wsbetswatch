@@ -25,8 +25,30 @@ services:
     init: true
     command: python manage.py runserver 0.0.0.0:8000
     #command: tail -f /dev/null
+    # Django reads its whole configuration from these variables, passed from
+    # docker/.env; settings.py stops the start naming any required one that
+    # is missing or empty (REQUIRED_ENV_VARS)
     environment:
       - TZ=Europe/Vienna
+      # Django settings module
+      - DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE}
+      # Security
+      - SECRET_KEY=${SECRET_KEY}
+      # Database
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      # Reddit API; login data optional
+      - REDDIT_CLIENT_ID=${REDDIT_CLIENT_ID}
+      - REDDIT_CLIENT_SECRET=${REDDIT_CLIENT_SECRET}
+      - REDDIT_USER_AGENT=${REDDIT_USER_AGENT}
+      - REDDIT_USERNAME=${REDDIT_USERNAME:-}
+      - REDDIT_PASSWORD=${REDDIT_PASSWORD:-}
+      # Directories
+      - DATA_DIR=${DATA_DIR}
+      - LOG_DIR=${LOG_DIR}
     volumes:
       # Mount the entire repository root for dev-container access to git
       - ..:/workspace
@@ -37,7 +59,7 @@ services:
       # Data directory
       - ../data/containers/web/data:/data
       # Log directory
-      - ../data/containers/web/log:/var/log/wsbetswatch
+      - ../data/containers/web/log:${LOG_DIR}
       # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
       - ../data/containers/web/host-mounts:/host-mounts
     networks:

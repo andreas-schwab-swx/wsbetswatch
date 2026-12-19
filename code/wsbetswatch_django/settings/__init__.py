@@ -1,43 +1,16 @@
 """
-Django settings auto-loader for django_wsbets project.
+Django settings package for the wsbetswatch_django project.
 
-Automatically loads the appropriate settings module based on .env file location:
-1. Check for .env in project root (Production: .parent.parent.parent.parent/.env)
-2. Check for /host-mounts/.env (Development in Docker)
-3. Read DJANGO_ENV from .env and load settings_{DJANGO_ENV}.py
-4. Raise error if no .env file found
+Settings are split into:
+- settings.py: Common settings for all environments
+- settings_dev.py: Development-specific settings
+- settings_prod.py: Production-specific settings
+
+Set the DJANGO_SETTINGS_MODULE environment variable to select:
+- wsbetswatch_django.settings.settings_dev (development)
+- wsbetswatch_django.settings.settings_prod (production)
+
+All configuration comes from environment variables: in dev compose passes
+them from docker/.env, in production systemd and the deploy scripts read
+~/wsbetswatch_app/.env. No settings module reads a .env file itself.
 """
-
-import sys
-from pathlib import Path
-import environ
-
-
-# Initialize environment variables
-env = environ.Env()
-
-# Try to find and read .env file
-# Priority 1: Production - .env in project root (4 levels up from this file)
-env_file_prod = Path(__file__).resolve().parent.parent.parent.parent / '.env'
-# Priority 2: Development - /host-mounts/.env
-env_file_dev = Path('/host-mounts/.env')
-
-if env_file_prod.exists():
-    env.read_env(str(env_file_prod))
-elif env_file_dev.exists():
-    env.read_env(str(env_file_dev))
-else:
-    print("ERROR: No .env file found!")
-    sys.exit(1)
-
-# Get DJANGO_ENV from .env file
-django_env = env('DJANGO_ENV')
-
-# Dynamically import settings based on DJANGO_ENV
-if django_env == 'prod':
-    from .settings_prod import *
-elif django_env == 'dev':
-    from .settings_dev import *
-else:
-    print(f"ERROR: Unknown DJANGO_ENV '{django_env}'")
-    sys.exit(1)

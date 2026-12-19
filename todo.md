@@ -35,14 +35,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Either keep the ports and run one stack at a time, or give wsbetswatch its own host ports.
 - Check (after step 25): `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds.
 
-### 21. Configuration through environment variables
-
-- Remove the auto-loader in `settings/__init__.py`; `DJANGO_SETTINGS_MODULE` selects `settings_dev` or `settings_prod`.
-- `REQUIRED_ENV_VARS` check as in swxtrader: a missing or empty variable stops Django at start with its name.
-- `web.environment` passes the variables from `docker/.env` (no `compose-declarations.yml`).
-- `docker/config/stack/dev/.env.example` and `docker/config/prod/.env.example`: names and comments only, no values.
-- Check: starting without a required variable fails with its name; the old `host-mounts/.env` is no longer read.
-
 ### 22. Logging with WatchedFileHandler and logrotate
 
 - Every file handler in `settings_dev.py` and `settings_prod.py` becomes `logging.handlers.WatchedFileHandler`; the `timestamped` formatter stays.
