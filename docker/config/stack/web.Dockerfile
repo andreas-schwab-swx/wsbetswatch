@@ -4,15 +4,27 @@
 # Dockerfile for a Django development environment with Python, Zsh, Oh My Zsh.
 
 
-# Use an official Python image as the base image
-FROM python:3.13-trixie
+# Use an official Python image as the base image.
+#
+# Pinned to the 3.14 line, as swxtrader: the new production host runs
+# Ubuntu 26.04, whose apt ships 3.14.x. Raise this only together with the
+# production interpreter.
+FROM python:3.14-trixie
 
-# Set environment variables
+# Set environment variables. VIRTUAL_ENV + PATH bake the venv activation
+# into the image so EVERY process form gets it — entrypoint, interactive
+# shells, and non-interactive docker compose exec (which reads neither
+# .zshrc nor the entrypoint). /opt/venv/bin not existing until the venv
+# is created below is harmless: missing PATH entries are skipped, so the
+# venv-creating RUN still resolves the system python.
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
     HOST_MOUNTS_DIR=/host-mounts \
     DEBIAN_FRONTEND=noninteractive \
-    LC_ALL=C \
-    LANG=C
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
 
 # Your actual UID, GID on Linux if not the default 1000
 ARG USERNAME=swx
@@ -20,21 +32,14 @@ ARG USER_UID=1000
 ARG USER_GID=$USER_UID
 
 # INSTALL updates and software
-RUN apt update && apt upgrade -y && \
-    apt install --no-install-recommends -y \
-        cron \
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install --no-install-recommends -y \
         curl \
         git \
-        gcc \
         nano \
         sudo \
-        zsh \
-        locales && \
-    touch /var/log/cron.log && \
-    sed -i 's/^# *\(de_DE.UTF-8\|en_US.UTF-8\)/\1/' /etc/locale.gen && \
-    dpkg-reconfigure --frontend=noninteractive locales && \
-    update-locale LANG=de_DE.UTF-8 && \
-    apt clean && \
+        zsh && \
+    apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
 # Fix ZDOTDIR overrides when opening DevContainer in VSCode
@@ -50,11 +55,6 @@ RUN printf '%s\n' \
   'fi' \
   >> /etc/zsh/zshenv
 
-# Set final locale environment
-ENV LANG=de_DE.UTF-8 \
-    LC_ALL=de_DE.UTF-8 \
-    LANGUAGE=de_DE:de
-
 # Create user and groups
 RUN groupadd --gid $USER_GID $USERNAME && \
     useradd -s /bin/zsh -m -u $USER_UID -g $USER_GID $USERNAME && \
@@ -63,17 +63,16 @@ RUN groupadd --gid $USER_GID $USERNAME && \
     chmod 0440 /etc/sudoers.d/$USERNAME
 
 # Create shared directories
-RUN mkdir -p $HOST_MOUNTS_DIR /code /.venv /home/$USERNAME/certs && \
-    chown $USERNAME:$USERNAME $HOST_MOUNTS_DIR /code /.venv && \
+RUN mkdir -p $HOST_MOUNTS_DIR /code /opt/venv /home/$USERNAME/certs && \
+    chown $USERNAME:$USERNAME $HOST_MOUNTS_DIR /code /opt/venv && \
     chmod 775 $HOST_MOUNTS_DIR && \
     install -d -m 700 -o $USERNAME -g $USERNAME /home/$USERNAME/certs
 
-# Install nodejs
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
-    apt install -y nodejs
-
-# Install Claude code and Anthropic codex
-RUN npm install -g --verbose @anthropic-ai/claude-code@latest @openai/codex@latest
+# Install nodejs: the line 26, as the npm container and the production host
+RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
+    apt-get install -y nodejs && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
 # Configure root user
 WORKDIR /root
@@ -84,9 +83,8 @@ RUN chsh -s /bin/zsh root && \
     sed -i 's/^ZSH_THEME=".*"/ZSH_THEME="agnoster"/' .zshrc && \
     sed -i 's/^plugins=(.*)/plugins=(aliases git history jump web-search z)/' .zshrc && \
     sed -i 's/blue/cyan/g' .oh-my-zsh/custom/themes/agnoster.zsh-theme && \
-    echo 'export LANG=de_DE.UTF-8' >> ~/.zshrc && \
-    echo 'export LC_ALL=de_DE.UTF-8' >> ~/.zshrc && \
-    echo 'export LC_CTYPE=de_DE.UTF-8' >> ~/.zshrc
+    echo 'export LANG=C.UTF-8' >> ~/.zshrc && \
+    echo 'export LC_ALL=C.UTF-8' >> ~/.zshrc
 
 # Configure non-root user
 USER $USERNAME:$USERNAME
@@ -98,22 +96,29 @@ RUN touch /home/$USERNAME/.zsh_history && \
     sed -i 's/^ZSH_THEME=".*"/ZSH_THEME="agnoster"/' .zshrc && \
     sed -i 's/^plugins=(.*)/plugins=(aliases git history jump web-search z)/' .zshrc && \
     sed -i 's/blue/cyan/g' .oh-my-zsh/custom/themes/agnoster.zsh-theme && \
-    echo 'export LANG=de_DE.UTF-8' >> ~/.zshrc && \
-    echo 'export LC_ALL=de_DE.UTF-8' >> ~/.zshrc && \
-    echo 'export LC_CTYPE=de_DE.UTF-8' >> ~/.zshrc
+    echo 'export LANG=C.UTF-8' >> ~/.zshrc && \
+    echo 'export LC_ALL=C.UTF-8' >> ~/.zshrc
 
 # Create project path, has to be done with USER $USERNAME:$USERNAME for correct permissions
 WORKDIR /code
 
-# Copy Python requirements file and install dependencies
-COPY ./config/wsbetswatch-django-requirements.txt /tmp/requirements.txt
+# The project's own requirements and node manifest: compose hands code/
+# to this build as the additional context `code` — the files production
+# installs, never a copy kept beside them
+COPY --from=code --chown=$USERNAME:$USERNAME requirements.txt /tmp/requirements.txt
+COPY --from=code --chown=$USERNAME:$USERNAME package*.json /tmp/
 
-# Copy Node.js package.json for npm dependencies
-COPY ./config/wsbetswatch-django-package.json /tmp/package.json
+# Create virtual environment and install Python dependencies
+RUN python -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir -U pip wheel && \
+    /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Create Claude configuration directory
-RUN mkdir -p /home/$USERNAME/.claude && \
-    chown -R $USERNAME:$USERNAME /home/$USERNAME/.claude
+# Install Node.js dependencies exactly as the lockfile pins them. They
+# seed the web-node-modules volume on its first creation.
+RUN cd /tmp && \
+    npm ci && \
+    mv /tmp/node_modules /code/node_modules && \
+    npm cache clean --force
 
 # Final setup as root
 USER root

@@ -10,21 +10,29 @@ services:
     build:
       context: .
       dockerfile: config/stack/web.Dockerfile
-    image: wsbetswatch-web:3.13
+      # code/ as the context `code`: the image installs the project's own
+      # requirements.txt and package.json
+      additional_contexts:
+        code: ../code
+    image: swx/wsbetswatch-web:3.14
+    # Ours, in no registry: never pulled, built where missing
+    pull_policy: never
     hostname: web
     user: 1000:1000
+    # An init process as PID 1 reaps the orphans a `docker compose exec`
+    # leaves behind; runserver as PID 1 does not, and they stay as zombies.
+    init: true
     command: python manage.py runserver 0.0.0.0:8000
     #command: tail -f /dev/null
     environment:
       - TZ=Europe/Vienna
-      - VIRTUAL_ENV=/.venv
     volumes:
       # Mount the entire repository root for dev-container access to git
       - ..:/workspace
       # Directory for Django files
       - ../code:/code
-      # Python virtual environment for VS Code IntelliSense and persistence
-      - wsbetswatch-django-venv:/.venv
+      # Node modules (separate volume, not on host)
+      - web-node-modules:/code/node_modules
       # Data directory
       - ../data/containers/web/data:/data
       # Log directory
@@ -122,5 +130,5 @@ networks:
     driver: bridge
 
 volumes:
-  wsbetswatch-django-venv:
+  web-node-modules:
   db-data:

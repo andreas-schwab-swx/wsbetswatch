@@ -36,16 +36,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Remove: code-server (service, Dockerfile, entrypoint), `.devcontainer/`, the nginx Dockerfile and entrypoint, the nginx template `docker/config/wsbetswatch-nginx-default.conf`.
 - Check: `grep -rnE "wsbetswatch-(django|postgres|nginx|mkcert|pgadmin|code-server)" docker .github code` finds nothing.
 
-### 16. web image as in swxtrader
-
-- `python:3.14-trixie`; Node 26 via NodeSource `setup_26.x`; `C.UTF-8`; no `cron`, `gcc`, `locales`; `PYTHONUNBUFFERED=1`.
-- `VIRTUAL_ENV=/opt/venv` and `PATH` in the image; the venv is built from `code/requirements.txt` through `additional_contexts: code: ../code`.
-- `npm ci` from the lockfile into `/code/node_modules`, which seeds the volume `web-node-modules`.
-- No Claude Code, no Codex.
-- Entrypoint: host-mounts links for the zsh files only; `pip install -q -r /code/requirements.txt` on every start; no copy of `package.json`, no static skeleton, no `/code/.venv` link.
-- Remove the volume `wsbetswatch-django-venv` from `compose.yml`.
-- Check: `docker compose exec web python -c "import django"` works without activation; a changed `requirements.txt` takes effect after a restart.
-
 ### 17. npm and logrotate services
 
 - `npm`: `node:26-alpine`, `npm install && npm run dev`, mounts `../code:/code` and `web-node-modules:/code/node_modules`.
