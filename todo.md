@@ -36,12 +36,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Remove: code-server (service, Dockerfile, entrypoint), `.devcontainer/`, the nginx Dockerfile and entrypoint, the nginx template `docker/config/wsbetswatch-nginx-default.conf`.
 - Check: `grep -rnE "wsbetswatch-(django|postgres|nginx|mkcert|pgadmin|code-server)" docker .github code` finds nothing.
 
-### 17. npm and logrotate services
-
-- `npm`: `node:26-alpine`, `npm install && npm run dev`, mounts `../code:/code` and `web-node-modules:/code/node_modules`.
-- `logrotate`: as swxtrader's `logrotate.Dockerfile`, rule `docker/config/logrotate/wsbetswatch_app` (step 22) applied to `data/containers/web/log`.
-- Check: a change to an SCSS file rebuilds `static/css`; `logrotate -d` in the container lists the app logs.
-
 ### 18. mkcert as in swxtrader
 
 - Builder `golang:1.25-alpine3.23` with tag lookup and checkout in one `RUN`; final image `alpine:3.23`.
@@ -78,7 +72,7 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 
 - Every file handler in `settings_dev.py` and `settings_prod.py` becomes `logging.handlers.WatchedFileHandler`; the `timestamped` formatter stays.
 - `LOG_DIR`: dev `/var/log/wsbetswatch` (mounted from `data/containers/web/log`), production `/var/log/wsbetswatch_app`.
-- `docker/config/logrotate/wsbetswatch_app` as swxtrader's rule: `su wsbetswatch wsbetswatch`, `create 0644`, `daily`, `rotate 60`, `dateext`, `dateyesterday`, `compress`, `delaycompress`, `missingok`, `notifempty`.
+- The rule `docker/config/logrotate/wsbetswatch_app` is in place (step 17).
 - Check: a forced rotation in the logrotate container moves the file and the app keeps writing into the new one.
 
 ### 23. /healthz/ and mail settings

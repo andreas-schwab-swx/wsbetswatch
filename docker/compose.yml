@@ -115,6 +115,47 @@ services:
       db:
         condition: service_healthy
 
+  npm:
+    # Builds static/ once, then rebuilds the CSS on every change of an SCSS
+    # file; node_modules is the volume the web image seeds
+    image: node:26-alpine
+    hostname: npm
+    user: 1000:1000
+    working_dir: /code
+    environment:
+      - TZ=Europe/Vienna
+    command: sh -c "npm install && npm run dev"
+    volumes:
+      - ../code:/code
+      - web-node-modules:/code/node_modules
+    # web is created first, so the image's node_modules seed the new volume
+    # with the user's ownership; mounted empty by npm first, the volume
+    # belongs to root and npm install fails with EACCES.
+    depends_on:
+      web:
+        condition: service_started
+
+  logrotate:
+    # The one rotation of the log files: the processes only write, this
+    # container rotates — the same configuration the production host
+    # installs. UTC, so the dated names match production.
+    build:
+      context: .
+      dockerfile: config/stack/logrotate.Dockerfile
+    image: swx/wsbetswatch-logrotate:3.23
+    # Ours, in no registry: never pulled, built where missing
+    pull_policy: never
+    hostname: logrotate
+    # No network: the container only reads its configuration and the
+    # mounted log directory.
+    network_mode: none
+    environment:
+      - TZ=UTC
+    volumes:
+      - ./config/logrotate/wsbetswatch_app:/config/wsbetswatch_app:ro
+      - ../data/containers/web/log:/var/log/wsbetswatch_app
+    restart: unless-stopped
+
   mkcert:
     build:
       context: .

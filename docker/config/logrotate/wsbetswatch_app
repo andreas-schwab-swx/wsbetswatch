@@ -1,0 +1,26 @@
+# One rotation for every log file of wsbetswatch, as swxtrader's rule.
+#
+# The processes only write — every Python file handler is a
+# WatchedFileHandler, which reopens a file this rule moved — and only
+# logrotate rotates: once a day, the day's file named by its date,
+# 60 days kept, compressed from the second day on. The same file serves
+# both environments: installed as /etc/logrotate.d/wsbetswatch_app on the
+# production host, and run by the dev logrotate container.
+
+# Rotated as the service user: logrotate in a directory a normal user
+# writes, run as root, could be led by a planted symlink to overwrite a
+# file of root's — `su` prevents it. `create` gives every new file to the
+# service user.
+/var/log/wsbetswatch_app/*.log {
+    su wsbetswatch wsbetswatch
+    create 0644 wsbetswatch wsbetswatch
+    daily
+    rotate 60
+    dateext
+    dateyesterday
+    dateformat .%Y-%m-%d
+    compress
+    delaycompress
+    missingok
+    notifempty
+}

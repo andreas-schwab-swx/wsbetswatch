@@ -5,8 +5,8 @@
   "description": "WSBETSWATCH Django - Frontend assets",
   "scripts": {
     "build": "./static_src/scripts/build-static.sh",
-    "watch": "sass --no-source-map --watch --silence-deprecation=import --silence-deprecation=global-builtin --silence-deprecation=color-functions --silence-deprecation=if-function static_src/scss:static/css",
-    "dev": "npm run watch"
+    "watch": "sass --no-source-map --watch --poll --silence-deprecation=import --silence-deprecation=global-builtin --silence-deprecation=color-functions --silence-deprecation=if-function static_src/scss:static/css",
+    "dev": "npm run build && npm run watch"
   },
   "keywords": [
     "django",
