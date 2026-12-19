@@ -160,9 +160,19 @@ services:
     build:
       context: .
       dockerfile: config/stack/mkcert.Dockerfile
-    image: wsbetswatch-mkcert:3.22
+    image: swx/wsbetswatch-mkcert:3.23
+    # Ours, in no registry: never pulled, built where missing
+    pull_policy: never
+    # The hostname names the machine's root CA:
+    # "mkcert root@wsbetswatch-<MACHINE_NAME>"
+    hostname: wsbetswatch-${MACHINE_NAME:?set MACHINE_NAME in docker/.env to this machine's hostname}
+    environment:
+      - MKCERT_NAMES=${MKCERT_NAMES:?set MKCERT_NAMES in docker/.env}
     volumes:
       - ../data/containers/nginx/certs:/certs
+      # The root CA with its key outlives the container: a new certificate
+      # is signed by the root the machines already trust
+      - ../data/containers/mkcert/caroot:/root/.local/share/mkcert
     networks:
       - wsbetswatch-net
 

@@ -5,39 +5,37 @@
 
 
 # Use the golang image as a builder
-FROM golang:1.25-alpine3.22 AS builder
+FROM golang:1.25-alpine3.23 AS builder
 
 # Install dependencies
-RUN apk update
-RUN apk add --no-cache \
-    git \
-    bash \
-    gcc \
-    musl-dev
+RUN apk update && \
+    apk add --no-cache \
+        git \
+        bash \
+        gcc \
+        musl-dev
 
 # Set up working directory
 WORKDIR /app
 
-# Clone mkcert repository and checkout the latest tag
-RUN git clone https://github.com/FiloSottile/mkcert.git .
-RUN latest_tag=$(git describe --tags $(git rev-list --tags --max-count=1))
-RUN git checkout $latest_tag
-
-# Build mkcert binary based on target architecture
-RUN go env -w GOOS=linux
-RUN go env -w GOARCH=amd64
-RUN go build -ldflags "-X main.Version=$latest_tag" -o mkcert
+# Clone mkcert repository and build from latest tag
+RUN git clone https://github.com/FiloSottile/mkcert.git . && \
+    latest_tag=$(git describe --tags $(git rev-list --tags --max-count=1)) && \
+    git checkout $latest_tag && \
+    go env -w GOOS=linux && \
+    go env -w GOARCH=amd64 && \
+    go build -ldflags "-X main.Version=$latest_tag" -o mkcert
 
 # Create minimal final image with mkcert binary
-FROM alpine:3.22
+FROM alpine:3.23
 
 # Install nss-tools to manage certificates
-RUN apk add --no-cache nss-tools ca-certificates bash nano
+RUN apk add --no-cache nss-tools ca-certificates openssl bash
 
 # Copy mkcert binary from builder stage
 COPY --from=builder /app/mkcert /usr/local/bin/mkcert
 
-# Copy, chmod and set rights for generate-certs.sh
+# Copy entrypoint script
 COPY ./scripts/stack/mkcert-entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
@@ -47,5 +45,5 @@ RUN mkdir -p /certs
 # Set working directory
 WORKDIR /certs
 
-# Set entrypoint to entrypoint.sh
+# Set entrypoint
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

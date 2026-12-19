@@ -29,20 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 15. docker/ folders and file names
-
-- Folders: `docker/config/stack/`, `docker/config/prod/`, `docker/config/logrotate/`, `docker/scripts/stack/`, `docker/scripts/prod/`, `docker/scripts/mac/`.
-- Files: `config/stack/web.Dockerfile`, `config/stack/mkcert.Dockerfile`, `config/stack/nginx.conf`, `scripts/stack/web-entrypoint.sh`, `scripts/stack/mkcert-entrypoint.sh`, `scripts/stack/shell.sh` (path to `compose.yml` as in swxtrader), `scripts/mac/trust-root-cert.sh`.
-- Remove: code-server (service, Dockerfile, entrypoint), `.devcontainer/`, the nginx Dockerfile and entrypoint, the nginx template `docker/config/wsbetswatch-nginx-default.conf`.
-- Check: `grep -rnE "wsbetswatch-(django|postgres|nginx|mkcert|pgadmin|code-server)" docker .github code` finds nothing.
-
-### 18. mkcert as in swxtrader
-
-- Builder `golang:1.25-alpine3.23` with tag lookup and checkout in one `RUN`; final image `alpine:3.23`.
-- Names from `MKCERT_NAMES` in `docker/.env` (today's list without `code-server.wsbetswatch.local`); hostname `wsbetswatch-${MACHINE_NAME}` names the root CA.
-- Root CA persisted in `data/containers/mkcert/caroot`; output `data/containers/nginx/certs/wsbetswatch.pem`, `wsbetswatch-key.pem`, `rootCA.pem`, `rootCA.cer`.
-- Check: `openssl x509 -noout -ext subjectAltName` lists every name; the root CA subject contains the machine name.
-
 ### 19. nginx as in swxtrader
 
 - Official `nginx:1.29-alpine`, `./config/stack/nginx.conf` mounted read-only; no own image, no entrypoint.
