@@ -1,10 +1,11 @@
 {
   "name": "wsbetswatch-django",
+  "private": true,
   "version": "1.0.0",
-  "description": "WSBETSWATCH Django - Frontend assets and development tools",
+  "description": "WSBETSWATCH Django - Frontend assets",
   "scripts": {
     "build": "./static_src/scripts/build-static.sh",
-    "watch": "sass --no-source-map --watch --silence-deprecation=import --silence-deprecation=global-builtin --silence-deprecation=color-functions static_src/scss:static/css",
+    "watch": "sass --no-source-map --watch --silence-deprecation=import --silence-deprecation=global-builtin --silence-deprecation=color-functions --silence-deprecation=if-function static_src/scss:static/css",
     "dev": "npm run watch"
   },
   "keywords": [
@@ -19,13 +20,11 @@
   "dependencies": {
     "@fontsource-utils/scss": "^0.2.2",
     "@fontsource/fira-sans": "^5.2.7",
-    "@fortawesome/fontawesome-free": "^7.1.0",
+    "@fortawesome/fontawesome-free": "^7.2.0",
     "@popperjs/core": "^2.11.8",
-    "bootstrap": "^5.3.3"
+    "bootstrap": "^5.3.8"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-code": "latest",
-    "@openai/codex": "latest",
-    "sass": "^1.83.0"
+    "sass": "^1.99.0"
   }
 }

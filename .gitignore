@@ -40,7 +40,6 @@ db.sqlite3-journal
 # Node.js
 node_modules/
 npm-debug.log*
-code/package-lock.json
 
 # Build output of npm run build, and Django's collected and uploaded files
 code/static/

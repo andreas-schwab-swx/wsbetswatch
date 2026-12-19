@@ -29,12 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 14. package.json and lockfile
-
-- `code/package.json` is the only Node list: drop `@anthropic-ai/claude-code` and `@openai/codex`; delete `docker/config/wsbetswatch-django-package.json`.
-- Track `code/package-lock.json` (remove its ignore rule).
-- Check: `npm ci && npm run build` succeed.
-
 ### 15. docker/ folders and file names
 
 - Folders: `docker/config/stack/`, `docker/config/prod/`, `docker/config/logrotate/`, `docker/scripts/stack/`, `docker/scripts/prod/`, `docker/scripts/mac/`.
@@ -240,6 +234,7 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Remove the remote `backend-prod`.
 - Delete the old folders under `data/containers/` (`wsbetswatch-*`, including `wsbetswatch-code-server` and `wsbetswatch-django/claude` with its credentials); the archive `data/backups/data-20261219.tgz` stays.
 - Remove old wsbetswatch images, containers and volumes if any exist.
+- Delete `code/node_modules/` left from the old setup (the stack mounts the volume `web-node-modules` over it).
 - Drop the `.gitignore` rules for the former service folders (`data/containers/wsbetswatch-*`).
 - Check: `data/containers/` holds only `web`, `nginx`, `mkcert`, `pgadmin`.
 
