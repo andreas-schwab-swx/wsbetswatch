@@ -12,6 +12,11 @@ from .settings import *
 REQUIRED_ENV_VARS = [
     'STATIC_ROOT',
     'MEDIA_ROOT',
+    'EMAIL_HOST',
+    'EMAIL_PORT',
+    'EMAIL_USE_TLS',
+    'EMAIL_HOST_USER',
+    'EMAIL_HOST_PASSWORD',
 ]
 check_required_env_vars(REQUIRED_ENV_VARS)
 
@@ -71,6 +76,22 @@ SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Email through an authenticated SMTP host
+MAILERS = {
+    'default': {
+        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'OPTIONS': {
+            'host': env('EMAIL_HOST'),
+            'port': env.int('EMAIL_PORT'),
+            'username': env('EMAIL_HOST_USER'),
+            'password': env('EMAIL_HOST_PASSWORD'),
+            'use_tls': env.bool('EMAIL_USE_TLS'),
+            'use_ssl': False,
+            'timeout': 10,
+        },
+    },
+}
 
 # Static files configuration
 STATIC_ROOT = env('STATIC_ROOT')

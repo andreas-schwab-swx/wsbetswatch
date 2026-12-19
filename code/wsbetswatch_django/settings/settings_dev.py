@@ -58,6 +58,13 @@ X_FRAME_OPTIONS = 'SAMEORIGIN'
 
 
 
+# Email: the dev stack has no mail server, mails are printed to the console
+MAILERS = {
+    'default': {
+        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+    },
+}
+
 # Static files configuration
 STATIC_ROOT = env('STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))
 

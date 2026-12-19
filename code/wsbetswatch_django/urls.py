@@ -18,6 +18,7 @@ from django.contrib import admin
 from django.urls import path, include
 from reddit.admin import database_stats_view
 from reddit.views import heatmap_view
+from .health import healthz
 from .views import set_timezone
 
 
@@ -27,6 +28,7 @@ admin_patterns = [
 ]
 
 urlpatterns = [
+    path('healthz/', healthz, name='healthz'),
     path('', heatmap_view, name='home'),
     path('set-timezone/', set_timezone, name='set_timezone'),
     path('admin/', include(admin_patterns)),

@@ -36,6 +36,9 @@ REQUIRED_ENV_VARS = [
     'REDDIT_USER_AGENT',
     'DATA_DIR',
     'LOG_DIR',
+    'ADMIN_EMAIL',
+    'SERVER_EMAIL',
+    'DEFAULT_FROM_EMAIL',
 ]
 
 
@@ -200,6 +203,16 @@ REDDIT_USER_AGENT = env('REDDIT_USER_AGENT')
 # Optional: a script app logs in with them; without them the API is read-only
 REDDIT_USERNAME = env('REDDIT_USERNAME', default='')
 REDDIT_PASSWORD = env('REDDIT_PASSWORD', default='')
+
+
+# Email: error mails go to ADMINS (Django mails every unhandled 500 when
+# DEBUG is off). The mailer itself is MAILERS, set per environment: Django
+# 6.1 deprecates EMAIL_BACKEND, EMAIL_HOST and the other connection
+# settings in its favour.
+ADMINS = [env('ADMIN_EMAIL')]
+SERVER_EMAIL = env('SERVER_EMAIL')
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL')
+EMAIL_SUBJECT_PREFIX = '[wsbetswatch] '
 
 
 # Data directories

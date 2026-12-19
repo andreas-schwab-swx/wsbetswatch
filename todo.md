@@ -35,12 +35,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Either keep the ports and run one stack at a time, or give wsbetswatch its own host ports.
 - Check (after step 25): `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds.
 
-### 23. /healthz/ and mail settings
-
-- `/healthz/` as swxtrader's `health.py`.
-- `ADMINS`, `SERVER_EMAIL`, `DEFAULT_FROM_EMAIL`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` from the environment (names as in swxtrader).
-- Check: a test for `/healthz/` returning 200; `mail_admins` works with the dev mail backend.
-
 ### 24. Fill docker/.env (Andreas)
 
 - From `docker/config/stack/dev/.env.example`, with the values of `data/containers/wsbetswatch-django/host-mounts/.env`, new dev passwords for database and pgAdmin, `MKCERT_NAMES`, `MACHINE_NAME`.
