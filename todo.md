@@ -18,17 +18,14 @@
 > writes on eagle1 or deletes data needs Andreas' OK first. `.env` files and
 > other files holding passwords are never read; only variable names.
 >
-> From step 7 on, the old subtree push (`backend-prod`) no longer works:
-> until step 39 a hotfix on production is done by hand. Pushes to `origin`
-> trigger nothing until the workflow of step 37 is pushed.
+> The old deploy path (subtree push to `backend-prod`, then GitHub Actions)
+> is broken: the token it pulls with is rejected. Until step 39 a hotfix on
+> production is done by hand: `git bundle` of the split, `git fetch` from
+> the bundle and `merge --ff-only` in `~/wsbetswatch_app/src`, then build,
+> `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
+> `origin` trigger nothing until the workflow of step 37 is pushed.
 
 ## Phase 0 — Preparation
-
-### 1. Deploy the two pending fixes (Andreas)
-
-- Commits `de82186` (home page HTTP 500) and `a8cd511` (deploy log, Gunicorn reload, log timestamps) are on `main` but not on production, which runs `57da59b`.
-- `git subtree push --prefix=code/backend backend-prod main` (not `--set-upstream`).
-- Check: `https://wsbetswat.ch/` returns 200 with the empty-state notice; `~/wsbetswatch_app/logs/deploy.log` shows the run.
 
 ### 2. Back up the repository
 
