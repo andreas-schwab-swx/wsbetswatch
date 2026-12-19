@@ -1,0 +1,38 @@
+# The one list of Python dependencies, for the dev image and production.
+# Versions shared with swxtrader use its pins, so both projects run the same
+# versions; every pin must install on Python 3.12 and 3.14.
+
+django==6.1
+djangorestframework==3.18.0
+django-cors-headers==4.9.0
+django-environ==0.14.0
+django-extensions==4.1
+
+psycopg2-binary==2.9.12
+# WSGI server (production, systemd unit wsbetswatch-gunicorn.service)
+gunicorn==26.2.0
+
+# Web requests (stock listings download)
+requests==2.34.2
+
+# Reddit API
+praw==8.0.3
+
+# Imported directly by reddit/utils/heatmap_colors.py
+numpy==2.5.2
+
+# --- Transitive dependencies -------------------------------------------
+# Not imported anywhere; each is pulled in by a requirement above, and the
+# comment names which one. Pinned so a fresh install (dev image rebuild)
+# and an incremental one (prod deploy) land on the same versions.
+asgiref==3.12.1               # django, django-cors-headers
+certifi==2026.7.22            # requests
+charset-normalizer==3.5.1     # requests
+defusedxml==0.7.1             # praw
+idna==3.19                    # requests
+packaging==26.3               # gunicorn
+prawcore==4.0.0               # praw
+sqlparse==0.6.0               # django
+update-checker==1.0.1         # praw
+urllib3==2.7.0                # requests
+websocket-client==1.9.2       # praw

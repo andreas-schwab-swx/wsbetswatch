@@ -29,20 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 12. code/requirements.txt with fixed versions
-
-- One file, the only Python dependency list; delete `docker/config/wsbetswatch-django-requirements.txt`.
-- Direct dependencies: `django`, `djangorestframework`, `django-cors-headers`, `django-environ`, `django-extensions`, `psycopg2-binary`, `gunicorn`, `requests`, `praw`, `numpy`; pins taken from swxtrader's `code/requirements.txt` where shared (`django==6.1.x`, `gunicorn==26.2.0`, …), `praw` pinned to its current release.
-- Transitive dependencies pinned too, each with a `# needed by` comment, as in swxtrader.
-- Not carried over (unused): `chromadb`, `scipy`, `webauthn`, `pillow`, `tqdm`, `pygments`, `beautifulsoup4`, `python-dotenv`, `Werkzeug`, `pyOpenSSL`, `djlint`.
-- Every pin must install on Python 3.12 (eagle1 until the server move) and 3.14.
-- Check: fresh venvs on 3.12 and 3.14 install without a compiler; `manage.py check`.
-
-### 13. Upgrade to Django 6.1 and Python 3.14
-
-- Work through the release notes 6.0 and 6.1 (removed and deprecated APIs); `DEFAULT_AUTO_FIELD` is already `BigAutoField`.
-- Check: tests green on 3.14 with `python -W error::DeprecationWarning manage.py test`; `makemigrations --check` reports no changes.
-
 ### 14. package.json and lockfile
 
 - `code/package.json` is the only Node list: drop `@anthropic-ai/claude-code` and `@openai/codex`; delete `docker/config/wsbetswatch-django-package.json`.
