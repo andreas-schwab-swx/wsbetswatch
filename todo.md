@@ -27,14 +27,6 @@
 
 ## Phase 1 — Repository
 
-### 5. Clean the history with git filter-repo
-
-- Remove from every commit: `data/containers/wsbetswatch-django/log/app.log.1`, `app.log.2`, `app.log.3`, `.claude/settings.local.json`.
-- Copy `.claude/settings.local.json` aside first and restore it afterwards: the rewrite removes formerly tracked files from the working tree (the logs are in `data/backups/data-20261219.tgz`).
-- Run git-filter-repo in a throwaway container (repository mounted), nothing installed on the Mac; delete the container and its image afterwards.
-- filter-repo drops the remotes: re-add `backend-prod`.
-- Check: `git log --all -- <paths>` is empty; still 42 commits on `main`; `git fsck` clean; no git-filter-repo container or image left.
-
 ### 6. Create the repository wsbetswatch (Andreas)
 
 - Private, empty (no README, no licence), `andreas-schwab-swx/wsbetswatch`.
