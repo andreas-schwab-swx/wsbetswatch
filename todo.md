@@ -29,14 +29,11 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 20. compose.yml: names, networks, ports, database
+### 20. Host ports beside swxtrader's stack (Andreas decides)
 
-- `name: wsbetswatch`; no `container_name`; images `swx/wsbetswatch-<service>:<version>` with `pull_policy: never`; `init: true` for `web`.
-- Networks `internal` (all) and `public` (nginx only).
-- Ports: nginx `443` on all interfaces and `127.0.0.1:5443` (pgAdmin); db `127.0.0.1:5432`; no port for `web`; no `5050`, `80`, `8443`.
-- db: volume `db-data:/var/lib/postgresql`, `--locale=C.UTF-8`; drop the empty `initdb` mount.
-- Database and pgAdmin credentials and the pgAdmin e-mail only as `${…}` from `docker/.env`.
-- Check: `docker compose config` resolves; `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds; `grep -niE "password|@" docker/compose.yml` shows only `${…}`.
+- swxtrader's stack on this Mac holds `443` and `127.0.0.1:5432`, the ports `compose.yml` gives nginx and db; both stacks cannot run at once with them.
+- Either keep the ports and run one stack at a time, or give wsbetswatch its own host ports.
+- Check (after step 25): `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds.
 
 ### 21. Configuration through environment variables
 
