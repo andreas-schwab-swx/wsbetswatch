@@ -25,32 +25,12 @@
 > `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
 > `origin` trigger nothing until the workflow of step 37 is pushed.
 
-## Phase 0 — Preparation
-
-### 2. Back up the repository
-
-- `git bundle create data/backups/wsbetswatch-<date>.bundle --all`; add `data/backups/` to the current (still untracked) `.gitignore` first.
-- Check: `git bundle verify` passes.
-
-### 3. Dump the dev database
-
-- No wsbetswatch container, image or volume exists on the Mac today; start only the database on the existing bind mount (`docker compose -f docker/compose.yml up -d wsbetswatch-postgres`).
-- `docker compose exec -T wsbetswatch-postgres pg_dump -U postgres -Fc wsbetswatchdb > data/backups/wsbetswatchdb-<date>.dump` (socket auth inside the container, no password needed).
-- This dev database (503 MB) is the only copy of the Reddit data; production has none.
-- Check: `pg_restore --list` reads the dump; row counts of `ScrapeRun`, `RedditPost`, `PostSnapshot`, `TickerMentionSnapshot` noted for step 25.
-
-### 4. Archive data/
-
-- Stop the stack (`down` without `-v`), then `tar czf data/backups/data-<date>.tgz --exclude=data/backups data`, mode `600`.
-- The archive holds secrets (both `.env` files in `host-mounts`, `.credentials.json`): it stays local and is never uploaded.
-- Check: `tar tzf` lists `wsbetswatch-postgres/db`, `wsbetswatch-django/host-mounts`, `wsbetswatch-pgadmin`.
-
 ## Phase 1 — Repository
 
 ### 5. Clean the history with git filter-repo
 
 - Remove from every commit: `data/containers/wsbetswatch-django/log/app.log.1`, `app.log.2`, `app.log.3`, `.claude/settings.local.json`.
-- Copy `.claude/settings.local.json` aside first and restore it afterwards: the rewrite removes formerly tracked files from the working tree (the logs are in the archive of step 4).
+- Copy `.claude/settings.local.json` aside first and restore it afterwards: the rewrite removes formerly tracked files from the working tree (the logs are in `data/backups/data-20261219.tgz`).
 - Run git-filter-repo in a throwaway container (repository mounted), nothing installed on the Mac; delete the container and its image afterwards.
 - filter-repo drops the remotes: re-add `backend-prod`.
 - Check: `git log --all -- <paths>` is empty; still 42 commits on `main`; `git fsck` clean; no git-filter-repo container or image left.
@@ -195,8 +175,8 @@ Each step ends in a commit with the stack starting and the tests green; steps 12
 
 - Move `data/containers/wsbetswatch-django/{host-mounts,log,data}` to `data/containers/web/`, `data/containers/wsbetswatch-pgadmin` to `data/containers/pgadmin`.
 - In `web/host-mounts`, delete `.swx_claude.json` and `.swx_claude.json.backup`; delete the old `.env` there after step 24 (Andreas' OK).
-- Build and start the stack; `pg_restore` the dump of step 3 into `db-data`.
-- Check: row counts equal those noted in step 3; site and admin work on `https://wsbetswatch.local`.
+- Build and start the stack; `pg_restore` `data/backups/wsbetswatchdb-20261219.dump` into `db-data`.
+- Check: row counts as in the dump: `stocks_stock` 4,598, `reddit_scraperun` 1, `reddit_redditpost` 1,180, `reddit_redditcomment` 231,838, `reddit_postsnapshot` 12,250, `reddit_tickermentionsnapshot` 663,688; site and admin work on `https://wsbetswatch.local`.
 
 ### 26. Trust the new root CA (Andreas)
 
@@ -320,7 +300,7 @@ Each step ends in a commit with the stack starting and the tests green; steps 12
 ### 44. Mac (Claude, after OK)
 
 - Remove the remote `backend-prod`.
-- Delete the old folders under `data/containers/` (`wsbetswatch-*`, including `wsbetswatch-code-server` and `wsbetswatch-django/claude` with its credentials); the archive of step 4 stays.
+- Delete the old folders under `data/containers/` (`wsbetswatch-*`, including `wsbetswatch-code-server` and `wsbetswatch-django/claude` with its credentials); the archive `data/backups/data-20261219.tgz` stays.
 - Remove old wsbetswatch images, containers and volumes if any exist.
 - Check: `data/containers/` holds only `web`, `nginx`, `mkcert`, `pgadmin`.
 
