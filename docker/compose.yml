@@ -91,6 +91,10 @@ services:
       - "443:8443" # host-port = external:container-port = internal for nginx
       - "5443:5443" # host-port = external:container-port = internal for pgAdmin
     depends_on:
+      mkcert:
+        condition: service_completed_successfully
+      web:
+        condition: service_started
       pgadmin:
         condition: service_started
 

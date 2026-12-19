@@ -29,14 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 19. nginx as in swxtrader
-
-- Official `nginx:1.29-alpine`, `./config/stack/nginx.conf` mounted read-only; no own image, no entrypoint.
-- Based on the active `data/containers/wsbetswatch-nginx/conf.d/default.conf` (its pgAdmin block, not the template's).
-- Upstreams `web:8000` and `pgadmin:80`; certificate `wsbetswatch.pem`; `server_name wsbetswatch.local`; Docker DNS resolver `127.0.0.11`; no port 80, no 8443 block.
-- `depends_on: mkcert: condition: service_completed_successfully`.
-- Check: `nginx -t` in the container; `https://wsbetswatch.local` and pgAdmin on `https://127.0.0.1:5443` work.
-
 ### 20. compose.yml: names, networks, ports, database
 
 - `name: wsbetswatch`; no `container_name`; images `swx/wsbetswatch-<service>:<version>` with `pull_policy: never`; `init: true` for `web`.
