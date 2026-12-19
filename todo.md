@@ -29,12 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 9. Track settings_dev.py
-
-- Before adding, check by names and counts only (no values) that it holds no literal secret: `SECRET_KEY` must come from `env(...)`.
-- Remove its ignore rule; add the file.
-- Check: the secret check passes; a fresh clone starts with `settings_dev`.
-
 ### 10. static/ as pure build output
 
 - `git mv code/static/img code/static_src/img`; the build copies `static_src/img` to `static/img`.
