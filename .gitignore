@@ -1,0 +1,87 @@
+# Copyright (C) 2025 softworx by andreas schwab
+# Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
+
+# The one ignore file of the repository; paths are relative to the root.
+
+
+# macOS
+.DS_Store
+._.DS_Store
+
+# Python
+*.pyc
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+__pycache__/
+dist/
+build/
+
+# Python virtual environments (the host venv for VS Code lives at the root)
+.venv/
+venv/
+
+# Environment files: values are never tracked, *.example templates are
+.env
+.env.keys
+
+# Certificates and keys
+*.pem
+
+# Databases
+db.sqlite3
+db.sqlite3-journal
+
+# Logs
+*.log
+
+# Node.js
+node_modules/
+npm-debug.log*
+code/package-lock.json
+
+# Build output of npm run build, and Django's collected and uploaded files
+code/static/css/
+code/static/js/
+*.css.map
+code/staticfiles/
+code/media/
+
+# Development settings (tracked once checked for secrets)
+code/wsbetswatch_django/settings/settings_dev.py
+
+# Docker container data, one folder per service
+data/containers/web/
+data/containers/db/
+data/containers/nginx/
+data/containers/mkcert/
+data/containers/pgadmin/
+
+# Docker container data of the former service names, until their cleanup
+data/containers/wsbetswatch-code-server/
+data/containers/wsbetswatch-django/
+data/containers/wsbetswatch-nginx/certs/
+data/containers/wsbetswatch-pgadmin/
+data/containers/wsbetswatch-postgres/
+
+# Local backups (bundles, dumps, archives)
+data/backups/
+
+# Production only: the sparse checkout's data directory
+/data/staticfiles/
+/data/media/
+
+# IDE and editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude Code session-local settings
+.claude/settings.local.json
+
+# Temporary files
+*.tmp
