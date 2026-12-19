@@ -29,13 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 10. static/ as pure build output
-
-- `git mv code/static/img code/static_src/img`; the build copies `static_src/img` to `static/img`.
-- `git rm --cached -r code/static/webfonts` (the build copies them from `node_modules`); in `.gitignore`, `code/static/` replaces the rules for `code/static/css/` and `code/static/js/`.
-- Rewrite `static_src/scripts/build-static.sh` from zsh to POSIX `sh` (it must run in the Alpine `npm` container and on production).
-- Check: `npm run build` creates `static/css`, `static/js`, `static/webfonts`, `static/img`; logo, favicon and og-image load.
-
 ### 11. Delete leftovers
 
 - `code/db.sqlite3` (empty, untracked), `code/static_src/js/main.js` (never shipped, never referenced), `code/README.md` (the root README covers it).

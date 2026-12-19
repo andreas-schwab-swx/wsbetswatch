@@ -43,8 +43,7 @@ npm-debug.log*
 code/package-lock.json
 
 # Build output of npm run build, and Django's collected and uploaded files
-code/static/css/
-code/static/js/
+code/static/
 *.css.map
 code/staticfiles/
 code/media/
