@@ -25,25 +25,9 @@
 > `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
 > `origin` trigger nothing until the workflow of step 37 is pushed.
 
-## Phase 1 — Repository
-
-### 6. Create the repository wsbetswatch (Andreas)
-
-- Private, empty (no README, no licence), `andreas-schwab-swx/wsbetswatch`.
-- Claude adds `origin` = `git@github.com:andreas-schwab-swx/wsbetswatch.git`; Andreas pushes `main` with `-u`.
-- Check: `git status` shows `main` tracking `origin/main`.
-
 ## Phase 2 — Structure in dev
 
-Each step ends in a commit with the stack starting and the tests green; steps 12 and 13 may land together.
-
-### 7. Move code/backend to code/
-
-- `git mv` everything from `code/backend/` to `code/`.
-- Delete `code/backend/.github/` (old workflow and `DEPLOYMENT_SETUP.md`) instead of moving it: at the root of the new repository it would run on every push. `.github/` comes back in step 37.
-- Adjust every path reference (`grep -rn "code/backend"`): compose mounts, entrypoint, `deploy.sh`, `CLAUDE.md`, `README.md`.
-- Remove the symlink `code/backend/.venv -> /.venv`.
-- Check: `grep -rn "code/backend"` finds nothing outside git history; stack starts; tests green.
+Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
 ### 8. One tracked .gitignore at the root
 
@@ -67,6 +51,8 @@ Each step ends in a commit with the stack starting and the tests green; steps 12
 ### 11. Delete leftovers
 
 - `code/db.sqlite3` (empty, untracked), `code/static_src/js/main.js` (never shipped, never referenced), `code/README.md` (the root README covers it).
+- The empty `startapp` stubs `code/reddit/tests.py`, `code/analysis/tests.py`, `code/stocks/tests.py`: `reddit/tests.py` collides with the package `reddit/tests/`, so `manage.py test` without labels fails at discovery.
+- Check: `manage.py test` without labels finds all tests.
 - Check: no template or script references `main.js`.
 
 ### 12. code/requirements.txt with fixed versions

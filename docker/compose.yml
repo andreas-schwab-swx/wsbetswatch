@@ -25,7 +25,7 @@ services:
       # Mount the entire repository root for dev-container access to git
       - ..:/workspace
       # Directory for Django files
-      - ../code/backend:/code
+      - ../code:/code
       # Directory for additional packages
       #- ../code/vendor:/vendor
       # Python virtual environment for VS Code IntelliSense and persistence

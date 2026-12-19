@@ -56,13 +56,12 @@ This project analyzes Reddit discussions from r/wallstreetbets to identify stock
 
 ```
 /workspace/
-├── code/backend/                  # Django application
+├── code/                          # Django application
 │   ├── wsbetswatch_django/        # Project settings
 │   ├── stocks/                    # Stock ticker management
 │   ├── reddit/                    # Reddit scraping
 │   ├── analysis/                  # Analysis engine
-│   ├── manage.py
-│   └── .venv -> /.venv
+│   └── manage.py
 ├── docker/                        # Docker configuration
 │   ├── compose.yml                # Docker Compose setup
 │   ├── config/                    # Service configurations
@@ -161,7 +160,7 @@ python manage.py runserver 0.0.0.0:8000
 
 - **Timezone**: Europe/Vienna
 - **Allowed Hosts**: `localhost`, `wsbetswatch-django.local`
-- **Virtual Environment**: `/.venv` (symlinked to `/code/.venv`)
+- **Virtual Environment**: `/.venv`
 
 ## Important Notes
 

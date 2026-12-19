@@ -70,17 +70,15 @@ This project analyzes Reddit discussions from r/wallstreetbets to extract tradin
 ### Development Environment
 - Python 3.13 (Debian Trixie)
 - Virtual environment in Docker volume (`/.venv`)
-- Symlinked to `/code/.venv` for VS Code access
 - VS Code DevContainer with Claude Code integration
 - Zsh with Oh My Zsh (agnoster theme)
 
 ### Project Structure
 ```
 /workspace/
-├── code/backend/              # Django application code
+├── code/                      # Django application code
 │   ├── wsbetswatch_django/    # Django project settings
-│   ├── manage.py              # Django management script
-│   └── .venv -> /.venv        # Symlink to venv
+│   └── manage.py              # Django management script
 ├── docker/                    # Docker configuration
 │   ├── compose.yml            # Docker Compose setup
 │   ├── config/                # Service configurations
