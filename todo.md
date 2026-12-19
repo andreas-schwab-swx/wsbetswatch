@@ -29,13 +29,6 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 11. Delete leftovers
-
-- `code/db.sqlite3` (empty, untracked), `code/static_src/js/main.js` (never shipped, never referenced), `code/README.md` (the root README covers it).
-- The empty `startapp` stubs `code/reddit/tests.py`, `code/analysis/tests.py`, `code/stocks/tests.py`: `reddit/tests.py` collides with the package `reddit/tests/`, so `manage.py test` without labels fails at discovery.
-- Check: `manage.py test` without labels finds all tests.
-- Check: no template or script references `main.js`.
-
 ### 12. code/requirements.txt with fixed versions
 
 - One file, the only Python dependency list; delete `docker/config/wsbetswatch-django-requirements.txt`.
