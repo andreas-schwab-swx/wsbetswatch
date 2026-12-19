@@ -1,22 +1,19 @@
 # Copyright (C) 2025 softworx by andreas schwab
 # Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
 
-# compose.yml for the fin development environment with Django, Vue.js, NGINX and mkcert.
+# compose.yml for the wsbetswatch development environment with Django, NGINX and mkcert.
 
 
 services:
 
-  wsbetswatch-django:
-    container_name: wsbetswatch-django
+  web:
     build:
       context: .
-      dockerfile: wsbetswatch-django.Dockerfile
-    image: wsbetswatch-django:3.13
-    hostname: wsbetswatch-django
+      dockerfile: config/stack/web.Dockerfile
+    image: wsbetswatch-web:3.13
+    hostname: web
     user: 1000:1000
     command: python manage.py runserver 0.0.0.0:8000
-    #command: python manage.py runserver_plus 0.0.0.0:8000 --cert-file /home/swx/certs/localhost.pem --key-file /home/swx/certs/localhost-key.pem
-    #command: gunicorn swxtrader.wsgi:application --bind 0.0.0:8000 --workers 3
     #command: tail -f /dev/null
     environment:
       - TZ=Europe/Vienna
@@ -26,40 +23,29 @@ services:
       - ..:/workspace
       # Directory for Django files
       - ../code:/code
-      # Directory for additional packages
-      #- ../code/vendor:/vendor
       # Python virtual environment for VS Code IntelliSense and persistence
       - wsbetswatch-django-venv:/.venv
-      # Directory for media files (user-uploaded images)
-      #- ../data/containers/wsbetswatch-django/media:/code/media
       # Data directory
-      - ../data/containers/wsbetswatch-django/data:/data
+      - ../data/containers/web/data:/data
       # Log directory
-      - ../data/containers/wsbetswatch-django/log:/var/log/wsbetswatch-django
+      - ../data/containers/web/log:/var/log/wsbetswatch
       # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
-      - ../data/containers/wsbetswatch-django/host-mounts:/host-mounts
-      # Directory for claude
-      - ../data/containers/wsbetswatch-django/claude:/home/swx/.claude
-      # Directory for codex
-      #- ../data/containers/wsbetswatch-django/codex:/home/swx/.codex
+      - ../data/containers/web/host-mounts:/host-mounts
     networks:
       - wsbetswatch-net
     ports:
       - "8000:8000" # host-port = external:container-port = internal
     # To access Django directly by webbrowser, you need to use http://127.0.0.1:8000 or http://localhost:8000
-    # If you use https://django-vue.local:8000 you will get an error because of the SSL redirect in nginx
     healthcheck:
-      #test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000\")' || exit 1"]
       test: ["CMD-SHELL", "python -c 'import sys, urllib.request; urllib.request.urlopen(\"http://localhost:8000\")' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
 
-  wsbetswatch-postgres:
-    container_name: wsbetswatch-postgres
+  db:
     image: postgres:18-trixie
-    hostname: wsbetswatch-postgres
+    hostname: db
     restart: unless-stopped
     environment:
       - POSTGRES_DB=wsbetswatchdb
@@ -69,8 +55,9 @@ services:
       - TZ=Europe/Vienna
     command: postgres -c shared_buffers=256MB -c max_connections=100
     volumes:
-      - ../data/containers/wsbetswatch-postgres/db:/var/lib/postgresql/18/docker 
-      - ../data/containers/wsbetswatch-postgres/initdb:/docker-entrypoint-initdb.d
+      # Named volume for database data (PostgreSQL 18+ requires parent directory)
+      # PostgreSQL will create /var/lib/postgresql/18/data internally
+      - db-data:/var/lib/postgresql
     networks:
       - wsbetswatch-net
     ports:
@@ -82,54 +69,26 @@ services:
       retries: 5
       start_period: 20s
 
-  wsbetswatch-nginx:
-    depends_on:
-      #wsbetswatch-django:
-      #  condition: service_healthy
-      wsbetswatch-pgadmin:
-        condition: service_started
-      wsbetswatch-code-server:
-        condition: service_healthy
-      # wsbetswatch-vue-dev:
-      #   condition: service_started
-    container_name: wsbetswatch-nginx
-    build:
-      context: .
-      dockerfile: wsbetswatch-nginx.Dockerfile
-    image: wsbetswatch-nginx:1.29
-    hostname: wsbetswatch-nginx
-    # command: tail -f /dev/null
+  nginx:
+    image: nginx:1.29-alpine
+    hostname: nginx
     volumes:
-      - ../data/containers/wsbetswatch-nginx/conf.d:/etc/nginx/conf.d
-      - ../data/containers/wsbetswatch-nginx/certs/:/etc/nginx/certs/
+      # nginx configuration
+      - ./config/stack/nginx.conf:/etc/nginx/nginx.conf:ro
+      # TLS certs from mkcert container
+      - ../data/containers/nginx/certs:/etc/nginx/certs:ro
     networks:
       - wsbetswatch-net
     ports:
-      - "80:80" # host-port = external:container-port = internal for nginx
-      - "443:443" # host-port = external:container-port = internal for nginx
+      - "443:8443" # host-port = external:container-port = internal for nginx
       - "5443:5443" # host-port = external:container-port = internal for pgAdmin
-      - "8443:8443" # host-port = external:container-port = internal for code-server
+    depends_on:
+      pgadmin:
+        condition: service_started
 
-  # mailhog:
-  #   container_name: dv-mailhog
-  #   build:
-  #     context: .
-  #     dockerfile: dv-mailhog.Dockerfile
-  #   image: dv-mailhog:3.22-alpine
-  #   hostname: dv-mailhog
-  #   volumes:
-  #     # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
-  #     - ../data/containers/mailhog:/host-mounts
-  #   networks:
-  #     - dv-net
-  #   ports:
-  #     - "1025:1025" # SMTP host-port = external:container-port = internal
-  #     - "8025:8025" # HTTP host-port = external:container-port = internal
-
-  wsbetswatch-pgadmin:
+  pgadmin:
     image: dpage/pgadmin4:latest
-    container_name: wsbetswatch-pgadmin
-    hostname: wsbetswatch-pgadmin
+    hostname: pgadmin
     restart: unless-stopped
     environment:
       - PGADMIN_DEFAULT_EMAIL=andreas.schwab@softworx.at
@@ -139,99 +98,22 @@ services:
       - PGADMIN_CONFIG_PROXY_X_PREFIX_COUNT=1
       - TZ=Europe/Vienna
     volumes:
-      - ../data/containers/wsbetswatch-pgadmin:/var/lib/pgadmin
+      - ../data/containers/pgadmin:/var/lib/pgadmin
     networks:
       - wsbetswatch-net
     ports:
       - "5050:80"
     depends_on:
-      wsbetswatch-postgres:
+      db:
         condition: service_healthy
 
-
-  wsbetswatch-code-server:
-    image: wsbetswatch-code-server:latest
-    container_name: wsbetswatch-code-server
-    hostname: wsbetswatch-code-server
-    env_file:
-      - .env
+  mkcert:
     build:
       context: .
-      dockerfile: wsbetswatch-code-server.Dockerfile
-      args:
-        USERNAME: swx
-        USER_UID: 1000
-        USER_GID: 10
-    user: "1000:10"
-    environment:
-      - TZ=Europe/Vienna
-      - PASSWORD=${CODE_SERVER_PASSWORD}
-    command: ["/home/swx/.local/bin/code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "password", "--cert", "/home/swx/certs/wsbetswatch-django.pem", "--cert-key", "/home/swx/certs/wsbetswatch-django-key.pem", "/workspace"]
-    volumes:
-      # Mount the entire repository root for dev-container access to git
-      - ..:/workspace
-      # The host-mounts directory contains configuration files that should persist beyond the container lifecycle
-      - ../data/containers/wsbetswatch-code-server/host-mounts:/host-mounts
-      # Code-server data directory (contains all VS Code settings, extensions, logs)
-      - ../data/containers/wsbetswatch-code-server/local_share_code-server:/home/swx/.local/share/code-server
-      # Config directory (code-server settings, other app configs)
-      - ../data/containers/wsbetswatch-code-server/config:/home/swx/.config
-      # Extension data directories
-      - ../data/containers/wsbetswatch-code-server/continue:/home/swx/.continue
-      # Mount certificates for HTTPS
-      - ../data/containers/wsbetswatch-nginx/certs:/home/swx/certs:ro
-    networks:
-      - wsbetswatch-net
-    ports:
-      - "8080:8080"  # Direct HTTPS access to code-server
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsSk https://localhost:8080/healthz || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
-  # wsbetswatch-ollama:
-  #   image: ollama/ollama:latest
-  #   container_name: wsbetswatch-ollama
-  #   hostname: wsbetswatch-ollama
-  #   restart: unless-stopped
-  #   environment:
-  #     - OLLAMA_MODELS=/root/.ollama/models
-  #     - TZ=Europe/Vienna
-  #   ports:
-  #     - "11434:11434"
-  #   volumes:
-  #     - ../data/containers/wsbetswatch-ollama:/root/.ollama
-  #   networks:
-  #     - wsbetswatch-net
-
-  # wsbetswatch-openwebui:
-  #   image: ghcr.io/open-webui/open-webui:latest
-  #   container_name: wsbetswatch-openwebui
-  #   hostname: wsbetswatch-openwebui
-  #   restart: unless-stopped
-  #   depends_on:
-  #     - wsbetswatch-ollama
-  #   environment:
-  #     - OLLAMA_BASE_URL=http://wsbetswatch-ollama:11434
-  #     - TZ=Europe/Vienna
-  #   ports:
-  #     - "3000:8080"
-  #   volumes:
-  #     - ../data/containers/wsbetswatch-openwebui:/app/backend/data
-  #   networks:
-  #     - wsbetswatch-net
-
-  wsbetswatch-mkcert:
-    container_name: wsbetswatch-mkcert
-    build:
-      context: .
-      dockerfile: wsbetswatch-mkcert.Dockerfile
+      dockerfile: config/stack/mkcert.Dockerfile
     image: wsbetswatch-mkcert:3.22
     volumes:
-      - ../data/containers/wsbetswatch-nginx/certs:/certs
+      - ../data/containers/nginx/certs:/certs
     networks:
       - wsbetswatch-net
 
@@ -241,3 +123,4 @@ networks:
 
 volumes:
   wsbetswatch-django-venv:
+  db-data:

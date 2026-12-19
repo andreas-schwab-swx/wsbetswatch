@@ -11,8 +11,8 @@ set -e
 
 # Define certificate directory and files
 CERT_DIR="/certs"
-CERT_FILE="${CERT_DIR}/wsbetswatch-django.pem"
-KEY_FILE="${CERT_DIR}/wsbetswatch-django-key.pem"
+CERT_FILE="${CERT_DIR}/wsbetswatch.pem"
+KEY_FILE="${CERT_DIR}/wsbetswatch-key.pem"
 
 # Create certificate directory if it doesn't exist
 mkdir -p ${CERT_DIR}

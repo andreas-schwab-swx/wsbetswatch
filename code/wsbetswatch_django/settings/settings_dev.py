@@ -68,7 +68,7 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = env('MEDIA_ROOT', default=str(BASE_DIR / 'media'))
 
 # Logging configuration for development
-LOG_DIR = env('LOG_DIR', default='/var/log/wsbetswatch-django')
+LOG_DIR = env('LOG_DIR', default='/var/log/wsbetswatch')
 
 LOGGING = {
     'version': 1,

@@ -117,7 +117,7 @@ RUN mkdir -p /home/$USERNAME/.claude && \
 
 # Final setup as root
 USER root
-COPY ./scripts/wsbetswatch-django-entrypoint.sh /entrypoint.sh
+COPY ./scripts/stack/web-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && \
     chown $USERNAME:$USERNAME /entrypoint.sh
 

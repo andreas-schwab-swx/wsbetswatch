@@ -1,8 +1,9 @@
 #!/usr/bin/env zsh
 # shell.sh: Interactive shell for a Docker container from docker-compose.yml
-# Usage: ./shell.sh
+# Usage: ./docker/scripts/stack/shell.sh
 
-COMPOSE_FILE="$(dirname "$0")/compose.yml"
+# The compose directory is docker/, two levels above this script.
+COMPOSE_FILE="$(dirname "$0")/../../compose.yml"
 echo ""
 echo "Using compose file: $COMPOSE_FILE"
 
@@ -18,7 +19,7 @@ in_services && /^[ \t]+[a-zA-Z][a-zA-Z0-9_-]*:/ {
         gsub(/:.*/, "")
         if(length($0) > 0) print $0
     }
-}' compose.yml))
+}' "$COMPOSE_FILE"))
 
 echo "Found containers: ${containers[@]}"
 if [[ ${#containers[@]} -eq 0 ]]; then

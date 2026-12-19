@@ -14,4 +14,4 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 echo "Script directory: $SCRIPT_DIR"
 
 # Copy the root CA certificate to the system keychain
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$SCRIPT_DIR/../../data/containers/wsbetswatch-nginx/certs/rootCA.pem"
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$SCRIPT_DIR/../../../data/containers/nginx/certs/rootCA.pem"
