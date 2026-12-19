@@ -85,12 +85,13 @@ LOGGING = {
         },
     },
     'handlers': {
+        # Only logrotate rotates (docker/config/logrotate/wsbetswatch_app);
+        # WatchedFileHandler reopens the file it moved
         'file': {
             'level': 'DEBUG',
-            'class': 'logging.handlers.RotatingFileHandler',
+            'class': 'logging.handlers.WatchedFileHandler',
+            'delay': True,
             'filename': f'{LOG_DIR}/app.log',
-            'maxBytes': 1024 * 1024 * 15,  # 15MB
-            'backupCount': 5,
             'formatter': 'verbose',
         },
         'console': {

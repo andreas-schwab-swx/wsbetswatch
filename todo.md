@@ -35,13 +35,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Either keep the ports and run one stack at a time, or give wsbetswatch its own host ports.
 - Check (after step 25): `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds.
 
-### 22. Logging with WatchedFileHandler and logrotate
-
-- Every file handler in `settings_dev.py` and `settings_prod.py` becomes `logging.handlers.WatchedFileHandler`; the `timestamped` formatter stays.
-- `LOG_DIR`: dev `/var/log/wsbetswatch` (mounted from `data/containers/web/log`), production `/var/log/wsbetswatch_app`.
-- The rule `docker/config/logrotate/wsbetswatch_app` is in place (step 17).
-- Check: a forced rotation in the logrotate container moves the file and the app keeps writing into the new one.
-
 ### 23. /healthz/ and mail settings
 
 - `/healthz/` as swxtrader's `health.py`.
