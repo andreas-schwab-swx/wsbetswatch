@@ -35,18 +35,10 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - `host-mounts/.env.production` stays untouched until Andreas decides about it.
 - Check: `docker compose config` reports no missing variable.
 
-### 25. Move local data and restore the database
-
-- Move `data/containers/wsbetswatch-django/{host-mounts,log,data}` to `data/containers/web/`, `data/containers/wsbetswatch-pgadmin` to `data/containers/pgadmin`.
-- In `web/host-mounts`, delete `.swx_claude.json` and `.swx_claude.json.backup`; delete the old `.env` there after step 24 (Andreas' OK).
-- Build and start the stack; `pg_restore` `data/backups/wsbetswatchdb-20261219.dump` into `db-data`.
-- pgAdmin keeps its old `pgadmin4.db`: point the registered server to host `db`, port 5432, user `DB_USER`.
-- Check: row counts as in the dump: `stocks_stock` 4,598, `reddit_scraperun` 1, `reddit_redditpost` 1,180, `reddit_redditcomment` 231,838, `reddit_postsnapshot` 12,250, `reddit_tickermentionsnapshot` 663,688; site and admin login work on `https://wsbetswatch.local:8443`; `lsof -iTCP -sTCP:LISTEN` shows wsbetswatch only on `*:8443`, `127.0.0.1:5443` and `127.0.0.1:5433`, beside swxtrader's stack.
-
 ### 26. Trust the new root CA (Andreas)
 
-- `docker/scripts/mac/trust-root-cert.sh`; remove the old `mkcert root@wsbetswatch-mkcert` from the keychain.
-- Check: browser shows no certificate warning on `https://wsbetswatch.local:8443`.
+- `docker/scripts/mac/trust-root-cert.sh` installs `mkcert root@wsbetswatch-swx01`; no older wsbetswatch root is in any keychain of this Mac.
+- Check: browser shows no certificate warning on `https://wsbetswatch.local:8443` and `https://wsbetswatch.192-168-0-101.nip.io:8443`.
 
 ### 27. Mac helper scripts
 
