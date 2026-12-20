@@ -79,7 +79,7 @@ This project analyzes Reddit discussions from r/wallstreetbets to extract tradin
 ```text
 wsbetswatch/
 ├── code/                      # Django project, mounted at /code in web
-│   ├── wsbetswatch_django/    # Settings (settings.py, settings_dev.py, settings_prod.py)
+│   ├── wsbetswatch_django/    # Settings (settings.py, settings_dev.py, settings_prod.py, settings_test.py)
 │   ├── stocks/ reddit/ analysis/
 │   ├── requirements.txt       # Python dependencies, pinned
 │   ├── package.json           # Node dependencies (lockfile committed)
@@ -88,7 +88,7 @@ wsbetswatch/
 │   ├── compose.yml            # Development stack
 │   ├── .env                   # Development configuration (not committed)
 │   ├── config/                # stack/ (Dockerfiles, nginx.conf, dev/.env.example), prod/, logrotate/
-│   └── scripts/               # stack/ (entrypoints, shell.sh), mac/ (host scripts)
+│   └── scripts/               # stack/ (entrypoints, shell.sh), mac/ (host scripts), prod/ (deploy)
 └── data/                      # Local only: containers/ (bind mounts), backups/
 ```
 
@@ -107,7 +107,7 @@ The host ports leave 443 and 5432 to the swxtrader stack on the same Mac.
 - Configuration comes from environment variables only; no settings module reads a `.env` file
 - Dev: compose reads `docker/.env` and passes the Django variables to web (`web.environment` in `compose.yml`); a change takes effect after `docker compose up -d`, not after `restart`
 - Production: systemd and the deploy scripts read `~/wsbetswatch_app/.env`
-- `DJANGO_SETTINGS_MODULE` selects `settings_dev` or `settings_prod`; a missing required variable stops the start with its name (`REQUIRED_ENV_VARS`)
+- `DJANGO_SETTINGS_MODULE` selects `settings_dev` or `settings_prod` (`settings_test`: prod without the HTTPS redirect, for the suite in the deploy); a missing required variable stops the start with its name (`REQUIRED_ENV_VARS`)
 - Templates: `docker/config/stack/dev/.env.example` and `docker/config/prod/.env.example`; their header says what to touch when a variable is added or removed
 - Never read `.env` files or other files holding passwords; only variable names
 - Timezone: Europe/Vienna

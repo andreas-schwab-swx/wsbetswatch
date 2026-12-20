@@ -27,17 +27,6 @@
 
 ## Phase 3 — Deploy files in the repository
 
-### 30. Deploy scripts
-
-- `docker/scripts/prod/deploy.sh`, `deploy_base.sh`, `deploy_step1.sh`, `deploy_step2.sh` from swxtrader, without background services, unit watch, held-down services and vitest.
-- `deploy_base.sh`: `PROJECT_DIR=/home/wsbetswatch/wsbetswatch_app`, `CODE_DIR`, `VENV_DIR`, `ENV_FILE`, `LOG_FILE=/var/log/wsbetswatch_app/deploy.log`, `REPO_URL=git@github.com:andreas-schwab-swx/wsbetswatch.git`, `SYSTEMD_SERVICE=wsbetswatch-gunicorn.service`, `PROD_LIST`.
-- Steps 1 to 8: fetch and sparse checkout, pull, `pip install`, `npm ci` and build, `migrate` (on failure: mail and rollback), `collectstatic`, restart and readiness, Django tests under `nice` (on failure: mail, exit 70).
-- Before `migrate`, wait while `wsbetswatch-scrape.service` is active (no-op until the timer exists).
-- Restart with exactly `sudo systemctl restart wsbetswatch-gunicorn.service` (must match the sudoers rule); no `sudo cp` of the unit: warn when `docker/config/prod/wsbetswatch-gunicorn.service` differs from `/etc/systemd/system/wsbetswatch-gunicorn.service`.
-- `readiness.sh` (unit active, 3 workers, `/healthz/` 200 through the socket) and `run-django-tests.sh` from swxtrader.
-- Delete the old `code/deploy.sh`.
-- Check: `bash -n` on every script; swxtrader's readiness test adapted and green.
-
 ### 31. Production config files
 
 - `docker/config/prod/wsbetswatch-gunicorn.service`: `WorkingDirectory=…/code`, `EnvironmentFile=…/.env`, `After=`/`Requires=postgresql.service`, `StartLimitIntervalSec`/`StartLimitBurst`, `RestartSec=5`, `KillMode=mixed`; gunicorn `--workers 3 --timeout 60 --max-requests 1000 --max-requests-jitter 100 --graceful-timeout 30 --worker-tmp-dir /dev/shm`; `Group=www-data` with `--umask 0007`; `ExecReload` HUP; `ProtectSystem=strict`, `ReadWritePaths=` `data/`, `/var/log/wsbetswatch_app`, `/run/wsbetswatch`, `/tmp`.

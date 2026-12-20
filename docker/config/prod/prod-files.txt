@@ -10,7 +10,6 @@ code/analysis/migrations/0001_initial.py
 code/analysis/migrations/__init__.py
 code/analysis/models.py
 code/analysis/views.py
-code/deploy.sh
 code/manage.py
 code/package-lock.json
 code/package.json
@@ -84,3 +83,13 @@ code/wsbetswatch_django/wsgi.py
 docker/config/logrotate/wsbetswatch_app
 docker/config/prod/.env.example
 docker/config/prod/prod-files.txt
+
+# Added 2026-12-20
+code/wsbetswatch_django/settings/settings_test.py
+docker/scripts/prod/deploy.sh
+docker/scripts/prod/deploy_base.sh
+docker/scripts/prod/deploy_step1.sh
+docker/scripts/prod/deploy_step2.sh
+docker/scripts/prod/readiness.sh
+docker/scripts/prod/run-django-tests.sh
+docker/scripts/prod/tests/test_prod_deploy_readiness.sh

@@ -8,7 +8,6 @@ code/analysis/migrations/0001_initial.py
 code/analysis/migrations/__init__.py
 code/analysis/models.py
 code/analysis/views.py
-code/deploy.sh
 code/manage.py
 code/package-lock.json
 code/package.json
@@ -73,6 +72,7 @@ code/wsbetswatch_django/settings/__init__.py
 code/wsbetswatch_django/settings/settings.py
 code/wsbetswatch_django/settings/settings_dev.py
 code/wsbetswatch_django/settings/settings_prod.py
+code/wsbetswatch_django/settings/settings_test.py
 code/wsbetswatch_django/templates/base.html
 code/wsbetswatch_django/tests/__init__.py
 code/wsbetswatch_django/tests/test_health.py
@@ -94,7 +94,14 @@ docker/scripts/mac/dump-dev-db.sh
 docker/scripts/mac/init/setup-host-venv.sh
 docker/scripts/mac/sync-files.sh
 docker/scripts/mac/trust-root-cert.sh
+docker/scripts/prod/deploy.sh
+docker/scripts/prod/deploy_base.sh
+docker/scripts/prod/deploy_step1.sh
+docker/scripts/prod/deploy_step2.sh
+docker/scripts/prod/readiness.sh
+docker/scripts/prod/run-django-tests.sh
 docker/scripts/prod/sync-prod-files.sh
+docker/scripts/prod/tests/test_prod_deploy_readiness.sh
 docker/scripts/stack/mkcert-entrypoint.sh
 docker/scripts/stack/shell.sh
 docker/scripts/stack/web-entrypoint.sh

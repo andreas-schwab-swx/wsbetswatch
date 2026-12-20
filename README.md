@@ -30,9 +30,10 @@ docker/
   compose.yml                the development stack
   .env                       development configuration (not committed)
   config/stack/              Dockerfiles, nginx.conf, dev/.env.example
-  config/prod/               .env.example for production
+  config/prod/               .env.example and the ship list for production
   config/logrotate/          log rotation rule (dev container and production)
   scripts/stack/             container entrypoints, shell.sh
+  scripts/prod/              the production deploy (deploy.sh and its steps)
   scripts/mac/               trust-root-cert.sh, dump-dev-db.sh,
                              init/setup-host-venv.sh
 data/                        local only, not committed: container data, backups
