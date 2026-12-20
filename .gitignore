@@ -57,7 +57,7 @@ data/containers/pgadmin/
 # Docker container data of the former service names, until their cleanup
 data/containers/wsbetswatch-code-server/
 data/containers/wsbetswatch-django/
-data/containers/wsbetswatch-nginx/certs/
+data/containers/wsbetswatch-nginx/
 data/containers/wsbetswatch-pgadmin/
 data/containers/wsbetswatch-postgres/
 

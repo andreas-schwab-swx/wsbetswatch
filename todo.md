@@ -27,14 +27,6 @@
 
 ## Phase 3 — Deploy files in the repository
 
-### 29. Ship lists for the sparse checkout
-
-- From swxtrader: `docker/scripts/mac/sync-files.sh` with `ENV_SCRIPTS` = production only; `docker/scripts/prod/sync-prod-files.sh` with `ENV_PATHS` = `docker/config/prod/*`, `docker/scripts/prod/*`, `.github/*`; lists `docker/config/prod/prod-files.txt` and `docker/config/stack/dev/dev-files.txt`.
-- `DEV_ONLY`: `.claude/*`, `CLAUDE.md`, `todo.md`, `docker/compose.yml`, `docker/config/stack/*`, `docker/scripts/stack/*`, `docker/scripts/mac/*`, `docker/scripts/prod/sync-prod-files.sh`, `code/wsbetswatch_django/settings/settings_dev.py`.
-- Guard test `code/wsbetswatch_django/tests/test_ship_lists.py` from swxtrader's `core/tests/test_ship_lists.py`; it runs in `web` through the `/workspace` mount.
-- `CLAUDE.md`, section Git and Deploy: run `docker/scripts/mac/sync-files.sh` before a commit that adds or removes files, and commit the lists it writes in the same commit.
-- Check: guard green; deleting one entry from `prod-files.txt` turns it red with the hint to run `sync-files.sh`.
-
 ### 30. Deploy scripts
 
 - `docker/scripts/prod/deploy.sh`, `deploy_base.sh`, `deploy_step1.sh`, `deploy_step2.sh` from swxtrader, without background services, unit watch, held-down services and vitest.

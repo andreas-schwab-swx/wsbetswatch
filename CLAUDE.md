@@ -122,5 +122,6 @@ Run from `docker/`:
 
 ### Git and Deploy
 - Claude commits its own changes; Andreas always pushes. Never run `git push`
+- Before a commit that adds or removes files, run `docker/scripts/mac/sync-files.sh` and commit the ship lists it writes (`docker/config/stack/dev/dev-files.txt`, `docker/config/prod/prod-files.txt`) in the same commit; production deploys a sparse checkout of exactly its list, and the guard test `test_ship_lists` fails until the lists match
 - Production (eagle1) is moving to a sparse checkout of this repository, deployed by GitHub Actions on push to `main`; `todo.md` holds the steps and, until the new deploy runs, the manual hotfix path
 - Writes on eagle1 and deletions of data need Andreas' OK first
