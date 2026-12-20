@@ -119,7 +119,7 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 ### 36. Production .env (Andreas)
 
 - Put the value of `REDDIT_USER_AGENT` in double quotes (it contains parentheses).
-- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`; drop `DJANGO_ENV`.
+- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV`.
 - The file must work for `set -a; source` and for systemd's `EnvironmentFile`.
 - Check: `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0 (no output of values).
 

@@ -28,39 +28,8 @@ check_required_env_vars(REQUIRED_ENV_VARS)
 DEBUG = False
 
 
-ALLOWED_HOSTS = [
-    'wsbetswat.ch',
-    'www.wsbetswat.ch',
-]
-
-
-
-
-
-# CORS settings for production
-CORS_ALLOWED_ORIGINS = [
-    'https://wsbetswat.ch',
-    'https://www.wsbetswat.ch',
-]
-
-
-
-
-
-
-
-
-# CSRF Trusted Origins
-CSRF_TRUSTED_ORIGINS = [
-    'https://wsbetswat.ch',
-    'https://www.wsbetswat.ch',
-]
-
-
-
-
-
-
+# Hosts and origins come from ~/wsbetswatch_app/.env (settings.py):
+# wsbetswat.ch and www.wsbetswat.ch, the origins with https://
 
 
 # CSRF Cookie settings for production

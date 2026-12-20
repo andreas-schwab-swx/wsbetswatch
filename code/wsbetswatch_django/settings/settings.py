@@ -26,6 +26,9 @@ env = environ.Env()
 # Throws error if any required vars are missing
 REQUIRED_ENV_VARS = [
     'SECRET_KEY',
+    'ALLOWED_HOSTS',
+    'CSRF_TRUSTED_ORIGINS',
+    'CORS_ALLOWED_ORIGINS',
     'DB_NAME',
     'DB_USER',
     'DB_PASSWORD',
@@ -62,6 +65,11 @@ check_required_env_vars(REQUIRED_ENV_VARS)
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('SECRET_KEY')
+
+
+# Host names Django answers to, comma-separated in the environment
+# (dev: localhost, wsbetswatch.local and the nip.io names; prod: the domain)
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
 
 
 # Application definition
@@ -190,10 +198,15 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # CORS settings
 CORS_ORIGIN_ALLOW_ALL = False
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
 
 # CSRF Cookie settings
 CSRF_COOKIE_NAME = "csrftoken"
 CSRF_COOKIE_HTTPONLY = False
+
+# Origins a form may be posted from: scheme, host and, when it is not the
+# default, the port the browser sends in its Origin header (dev: :8443)
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
 
 
 # Reddit API Configuration

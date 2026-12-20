@@ -14,32 +14,12 @@ INSTALLED_APPS.append('django_extensions')
 DEBUG = True
 
 
-ALLOWED_HOSTS = [
-    'localhost',
-    '127.0.0.1',
-    'wsbetswatch.local',
-]
+# Hosts and origins come from docker/.env (settings.py). The dev stack is
+# reached only through nginx on port 8443 (443 belongs to swxtrader's stack
+# on the same Mac), so every origin there carries :8443.
 
 # Database settings for development - close connections after each request
 DATABASES['default']['CONN_MAX_AGE'] = 0
-
-# The dev stack is reached only through nginx on port 8443 (443 belongs to
-# swxtrader's stack on the same Mac). The browser sends that port in its
-# Origin header, so every origin below carries it.
-
-# CORS settings for development
-CORS_ALLOWED_ORIGINS = [
-    'https://localhost:8443',
-    'https://127.0.0.1:8443',
-    'https://wsbetswatch.local:8443',
-]
-
-# CSRF Trusted Origins
-CSRF_TRUSTED_ORIGINS = [
-    'https://localhost:8443',
-    'https://127.0.0.1:8443',
-    'https://wsbetswatch.local:8443',
-]
 
 # CSRF Cookie settings for development
 CSRF_COOKIE_SAMESITE = 'Lax'
