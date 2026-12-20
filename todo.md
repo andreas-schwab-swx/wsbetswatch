@@ -35,17 +35,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - `host-mounts/.env.production` stays untouched until Andreas decides about it.
 - Check: `docker compose config` reports no missing variable.
 
-### 26. Trust the new root CA (Andreas)
-
-- `docker/scripts/mac/trust-root-cert.sh` installs `mkcert root@wsbetswatch-swx01`; no older wsbetswatch root is in any keychain of this Mac.
-- Check: browser shows no certificate warning on `https://wsbetswatch.local:8443` and `https://wsbetswatch.192-168-0-101.nip.io:8443`.
-
-### 27. Mac helper scripts
-
-- `docker/scripts/mac/init/setup-host-venv.sh` as in swxtrader (venv `.venv` in the repo root from `code/requirements.txt`, for VS Code).
-- `docker/scripts/mac/dump-dev-db.sh`: `pg_dump -Fc` of the dev database to `data/backups/wsbetswatchdb-<timestamp>.dump` through `docker compose exec db`.
-- Check: both scripts run; the dump passes `pg_restore --list`.
-
 ### 28. README.md and CLAUDE.md
 
 - `README.md`: basic project information only (purpose, apps, quick start with the new layout, the URLs `https://wsbetswatch.local:8443`, pgAdmin `https://127.0.0.1:5443`, db `127.0.0.1:5433`), no emojis.
