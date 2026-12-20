@@ -25,14 +25,6 @@
 > `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
 > `origin` trigger nothing until the workflow of step 37 is pushed.
 
-## Phase 3 — Deploy files in the repository
-
-### 31. Production config files
-
-- `docker/config/prod/wsbetswatch-gunicorn.service`: `WorkingDirectory=…/code`, `EnvironmentFile=…/.env`, `After=`/`Requires=postgresql.service`, `StartLimitIntervalSec`/`StartLimitBurst`, `RestartSec=5`, `KillMode=mixed`; gunicorn `--workers 3 --timeout 60 --max-requests 1000 --max-requests-jitter 100 --graceful-timeout 30 --worker-tmp-dir /dev/shm`; `Group=www-data` with `--umask 0007`; `ExecReload` HUP; `ProtectSystem=strict`, `ReadWritePaths=` `data/`, `/var/log/wsbetswatch_app`, `/run/wsbetswatch`, `/tmp`.
-- `docker/config/prod/nginx/wsbetswat.ch.conf`: copy of the live vhost with the `alias` paths of step 40.
-- Check: `systemd-analyze verify` on the unit file passes.
-
 ## Phase 4 — Prepare production
 
 ### 32. Deploy key for git on the server

@@ -1,0 +1,67 @@
+# Copyright (C) 2026 softworx by andreas schwab
+# Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
+
+# systemd unit for wsbetswatch gunicorn, as swxtrader.service
+#
+# Installed by Andreas as root, never by the deploy:
+#   sudo cp docker/config/prod/wsbetswatch-gunicorn.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable wsbetswatch-gunicorn.service
+# The deploy may only restart the unit (the one rule in
+# /etc/sudoers.d/wsbetswatch) and warns while this file differs from the
+# installed one (docker/scripts/prod/deploy_step2.sh).
+
+[Unit]
+Description=Gunicorn for wsbetswat.ch (Django)
+After=network.target postgresql.service
+Requires=postgresql.service
+# A unit that keeps failing stops after 5 starts in 2 minutes instead of
+# restarting forever
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+# Group www-data with --umask 0007: the socket is srwxrwx--- and only
+# nginx (www-data) besides the app user can connect
+User=wsbetswatch
+Group=www-data
+WorkingDirectory=/home/wsbetswatch/wsbetswatch_app/code
+# The whole configuration; a restart (not a HUP) reads a changed file
+EnvironmentFile=/home/wsbetswatch/wsbetswatch_app/.env
+Environment="PYTHONUNBUFFERED=1"
+
+# Create /run/wsbetswatch/ for the socket file
+RuntimeDirectory=wsbetswatch
+RuntimeDirectoryMode=0755
+
+ExecStart=/home/wsbetswatch/wsbetswatch_app/.venv/bin/gunicorn \
+    wsbetswatch_django.wsgi:application \
+    --bind unix:/run/wsbetswatch/gunicorn.sock \
+    --umask 0007 \
+    --workers 3 \
+    --timeout 60 \
+    --max-requests 1000 \
+    --max-requests-jitter 100 \
+    --keep-alive 5 \
+    --graceful-timeout 30 \
+    --worker-tmp-dir /dev/shm \
+    --access-logfile - \
+    --error-logfile - \
+    --log-level info
+
+ExecReload=/bin/kill -s HUP $MAINPID
+
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+KillSignal=SIGTERM
+
+# Security hardening: the file system is read-only for the app except
+# its data (static and media files), its logs, the socket directory and
+# /tmp. Code and venv stay read-only; the deploy writes them outside the
+# unit.
+ProtectSystem=strict
+ReadWritePaths=/home/wsbetswatch/wsbetswatch_app/data /var/log/wsbetswatch_app /run/wsbetswatch /tmp
+
+[Install]
+WantedBy=multi-user.target

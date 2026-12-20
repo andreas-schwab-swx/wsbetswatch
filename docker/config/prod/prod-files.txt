@@ -93,3 +93,7 @@ docker/scripts/prod/deploy_step2.sh
 docker/scripts/prod/readiness.sh
 docker/scripts/prod/run-django-tests.sh
 docker/scripts/prod/tests/test_prod_deploy_readiness.sh
+
+# Added 2026-12-20
+docker/config/prod/nginx/wsbetswat.ch.conf
+docker/config/prod/wsbetswatch-gunicorn.service

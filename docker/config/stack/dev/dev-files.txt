@@ -83,7 +83,9 @@ code/wsbetswatch_django/wsgi.py
 docker/compose.yml
 docker/config/logrotate/wsbetswatch_app
 docker/config/prod/.env.example
+docker/config/prod/nginx/wsbetswat.ch.conf
 docker/config/prod/prod-files.txt
+docker/config/prod/wsbetswatch-gunicorn.service
 docker/config/stack/dev/.env.example
 docker/config/stack/dev/dev-files.txt
 docker/config/stack/logrotate.Dockerfile
