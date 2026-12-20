@@ -23,25 +23,22 @@ ALLOWED_HOSTS = [
 # Database settings for development - close connections after each request
 DATABASES['default']['CONN_MAX_AGE'] = 0
 
+# The dev stack is reached only through nginx on port 8443 (443 belongs to
+# swxtrader's stack on the same Mac). The browser sends that port in its
+# Origin header, so every origin below carries it.
+
 # CORS settings for development
 CORS_ALLOWED_ORIGINS = [
-    'http://localhost',
-    'http://localhost:8000',
-    'https://localhost',
-    'https://localhost:8000',
-    'http://wsbetswatch.local',
-    'https://wsbetswatch.local',
+    'https://localhost:8443',
+    'https://127.0.0.1:8443',
+    'https://wsbetswatch.local:8443',
 ]
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
-    'http://localhost',
-    'http://localhost:8000',
-    'https://localhost',
-    'https://localhost:8000',
-    'https://127.0.0.1',
-    'http://wsbetswatch.local',
-    'https://wsbetswatch.local',
+    'https://localhost:8443',
+    'https://127.0.0.1:8443',
+    'https://wsbetswatch.local:8443',
 ]
 
 # CSRF Cookie settings for development

@@ -1,6 +1,6 @@
 # Repository restructuring — TODO
 
-**Status:** `active` · **Last reviewed:** 2026-12-19
+**Status:** `active` · **Last reviewed:** 2026-12-20
 
 > Plan to move wsbetswatch to the layout of swxtrader: one repository
 > `wsbetswatch` with the Django project in `code/` and the Docker stack in
@@ -29,15 +29,9 @@
 
 Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
 
-### 20. Host ports beside swxtrader's stack (Andreas decides)
-
-- swxtrader's stack on this Mac holds `443` and `127.0.0.1:5432`, the ports `compose.yml` gives nginx and db; both stacks cannot run at once with them.
-- Either keep the ports and run one stack at a time, or give wsbetswatch its own host ports.
-- Check (after step 25): `lsof -iTCP -sTCP:LISTEN` on the Mac shows only the intended binds.
-
 ### 24. Fill docker/.env (Andreas)
 
-- From `docker/config/stack/dev/.env.example`, with the values of `data/containers/wsbetswatch-django/host-mounts/.env`, new dev passwords for database and pgAdmin, `MKCERT_NAMES`, `MACHINE_NAME`.
+- Filled from the dev template, pgAdmin login `pgadmin@wsbetswatch.local` with the password of the old `compose.yml`; still empty: `SECRET_KEY` (new).
 - `host-mounts/.env.production` stays untouched until Andreas decides about it.
 - Check: `docker compose config` reports no missing variable.
 
@@ -46,12 +40,13 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - Move `data/containers/wsbetswatch-django/{host-mounts,log,data}` to `data/containers/web/`, `data/containers/wsbetswatch-pgadmin` to `data/containers/pgadmin`.
 - In `web/host-mounts`, delete `.swx_claude.json` and `.swx_claude.json.backup`; delete the old `.env` there after step 24 (Andreas' OK).
 - Build and start the stack; `pg_restore` `data/backups/wsbetswatchdb-20261219.dump` into `db-data`.
-- Check: row counts as in the dump: `stocks_stock` 4,598, `reddit_scraperun` 1, `reddit_redditpost` 1,180, `reddit_redditcomment` 231,838, `reddit_postsnapshot` 12,250, `reddit_tickermentionsnapshot` 663,688; site and admin work on `https://wsbetswatch.local`.
+- pgAdmin keeps its old `pgadmin4.db`: point the registered server to host `db`, port 5432, user `DB_USER`.
+- Check: row counts as in the dump: `stocks_stock` 4,598, `reddit_scraperun` 1, `reddit_redditpost` 1,180, `reddit_redditcomment` 231,838, `reddit_postsnapshot` 12,250, `reddit_tickermentionsnapshot` 663,688; site and admin login work on `https://wsbetswatch.local:8443`; `lsof -iTCP -sTCP:LISTEN` shows wsbetswatch only on `*:8443`, `127.0.0.1:5443` and `127.0.0.1:5433`, beside swxtrader's stack.
 
 ### 26. Trust the new root CA (Andreas)
 
 - `docker/scripts/mac/trust-root-cert.sh`; remove the old `mkcert root@wsbetswatch-mkcert` from the keychain.
-- Check: browser shows no certificate warning on `https://wsbetswatch.local`.
+- Check: browser shows no certificate warning on `https://wsbetswatch.local:8443`.
 
 ### 27. Mac helper scripts
 
@@ -61,7 +56,7 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 
 ### 28. README.md and CLAUDE.md
 
-- `README.md`: basic project information only (purpose, apps, quick start with the new layout), no emojis.
+- `README.md`: basic project information only (purpose, apps, quick start with the new layout, the URLs `https://wsbetswatch.local:8443`, pgAdmin `https://127.0.0.1:5443`, db `127.0.0.1:5433`), no emojis.
 - `CLAUDE.md`: only correct what is wrong in the project part: work on the Mac with `docker compose exec web …`, `code/`, services `web`/`db`/`nginx`/`mkcert`/`pgadmin`/`npm`/`logrotate`, versions, `docker/.env`, deploy flow, commit yes and push never, `sync-files.sh` before commits that add or remove files.
 - Check: neither file mentions `code/backend`, the DevContainer or `wsbetswatch-django`.
 
