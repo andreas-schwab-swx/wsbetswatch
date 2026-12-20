@@ -56,70 +56,71 @@
 ## Project Context
 
 ### Project Overview
-This project analyzes Reddit discussions from r/wallstreetbets to extract trading sentiment and stock mentions.
+This project analyzes Reddit discussions from r/wallstreetbets to extract trading sentiment and stock mentions. Production runs at wsbetswat.ch; `README.md` holds the basics (apps, layout, quick start, addresses).
 
 ### Technology Stack
-- **Backend**: Django 5.2.7 with Django REST Framework
-- **Database**: PostgreSQL 18 (wsbetswatchdb)
-- **Web Server**: NGINX with SSL (mkcert)
+- **Backend**: Django 6.1 with Django REST Framework
+- **Database**: PostgreSQL 18 (`wsbetswatchdb`)
+- **Web Server**: NGINX with SSL (mkcert) in dev; Gunicorn behind nginx in production
 - **Container**: Docker Compose development environment
 - **Admin Tools**: pgAdmin 4
-- **Data Analysis**: Python with BeautifulSoup, Requests
+- **Data Collection**: PRAW (Reddit API), Requests, NumPy
+- **Frontend build**: Node 26, Sass, Bootstrap
 - **Future**: Ollama for LLM integration
+- **Versions**: Django, Python, Node and the package pins follow swxtrader (`~/Documents/Django/swxtrader`); no divergent lines
 
 ### Development Environment
-- Python 3.13 (Debian Trixie)
-- Virtual environment in Docker volume (`/.venv`)
-- VS Code DevContainer with Claude Code integration
-- Zsh with Oh My Zsh (agnoster theme)
+- Claude Code runs on the Mac (VS Code extension) and has Docker access
+- Python 3.14 (Debian Trixie) in the web image; the venv is part of the image (`/opt/venv`, on `PATH`), so `python` runs without activation
+- `.venv` in the repository root only serves VS Code (`docker/scripts/mac/init/setup-host-venv.sh`)
+- Zsh with Oh My Zsh in the web container (`docker/scripts/stack/shell.sh`)
 
 ### Project Structure
-```
-/workspace/
-├── code/                      # Django application code
-│   ├── wsbetswatch_django/    # Django project settings
-│   └── manage.py              # Django management script
-├── docker/                    # Docker configuration
-│   ├── compose.yml            # Docker Compose setup
-│   ├── config/                # Service configurations
-│   └── scripts/               # Entrypoint scripts
-├── data/containers/           # Persistent data volumes
-└── .devcontainer/             # VS Code DevContainer config
+```text
+wsbetswatch/
+├── code/                      # Django project, mounted at /code in web
+│   ├── wsbetswatch_django/    # Settings (settings.py, settings_dev.py, settings_prod.py)
+│   ├── stocks/ reddit/ analysis/
+│   ├── requirements.txt       # Python dependencies, pinned
+│   ├── package.json           # Node dependencies (lockfile committed)
+│   └── manage.py
+├── docker/
+│   ├── compose.yml            # Development stack
+│   ├── .env                   # Development configuration (not committed)
+│   ├── config/                # stack/ (Dockerfiles, nginx.conf, dev/.env.example), prod/, logrotate/
+│   └── scripts/               # stack/ (entrypoints, shell.sh), mac/ (host scripts)
+└── data/                      # Local only: containers/ (bind mounts), backups/
 ```
 
-### Services (Docker Compose)
-- **wsbetswatch-django**: Django application (port 8000)
-- **wsbetswatch-postgres**: PostgreSQL database (port 5432)
-- **wsbetswatch-nginx**: Reverse proxy with SSL (ports 80, 443)
-- **wsbetswatch-pgadmin**: Database admin interface (port 5050)
-- **wsbetswatch-mkcert**: SSL certificate generation
+### Services (Docker Compose, project `wsbetswatch`)
+- **web**: Django runserver on 8000, reachable only through nginx
+- **db**: PostgreSQL 18, volume `db-data`, host port `127.0.0.1:5433`
+- **nginx**: TLS proxy, site on `8443`, pgAdmin on `127.0.0.1:5443`
+- **pgadmin**: pgAdmin 4 in desktop mode (no login page)
+- **mkcert**: one-shot, issues the certificate and keeps the root CA in `data/containers/mkcert/caroot`
+- **npm**: builds and watches the static files (`code/static_src/` -> `code/static/`)
+- **logrotate**: rotates `data/containers/web/log/*.log` daily
 
-### Key Configuration
-- Django allowed hosts: `localhost`, `wsbetswatch-django.local`
+The host ports leave 443 and 5432 to the swxtrader stack on the same Mac.
+
+### Configuration
+- Configuration comes from environment variables only; no settings module reads a `.env` file
+- Dev: compose reads `docker/.env` and passes the Django variables to web (`web.environment` in `compose.yml`); a change takes effect after `docker compose up -d`, not after `restart`
+- Production: systemd and the deploy scripts read `~/wsbetswatch_app/.env`
+- `DJANGO_SETTINGS_MODULE` selects `settings_dev` or `settings_prod`; a missing required variable stops the start with its name (`REQUIRED_ENV_VARS`)
+- Templates: `docker/config/stack/dev/.env.example` and `docker/config/prod/.env.example`; their header says what to touch when a variable is added or removed
+- Never read `.env` files or other files holding passwords; only variable names
 - Timezone: Europe/Vienna
-- Database: PostgreSQL with user `postgres`
-- Python dependencies: See `/docker/config/wsbetswatch-django-requirements.txt`
-- Environment variables (container): `/host-mounts/.env`
-- Environment variables (host): `/data/containers/wsbetswatch-django/host-mounts/.env`
-
-### Environment Variables
-Configuration via `.env` file:
-- **Container path**: `/host-mounts/.env`
-- **Host path**: `/data/containers/wsbetswatch-django/host-mounts/.env`
-- **Reddit API**: `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT`
-- **Reddit Auth**: `REDDIT_USERNAME`, `REDDIT_PASSWORD` (optional)
-- **Django**: `DEBUG`, `SECRET_KEY`
-- **Database**: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
-
-See `.env.example` in the same directory for template.
 
 ### Development Workflow
-1. Container creates venv automatically on first run
-2. Django project auto-initialized if not present
-3. VS Code connects via DevContainer
-4. All config files persist in `/data/containers/`
+Run from `docker/`:
+- `docker compose up -d` starts the stack; the images are built where missing
+- `docker compose exec web python manage.py <command>` for every Django command
+- Tests: `docker compose exec web python -W error manage.py test`
+- A new package goes into `code/requirements.txt`; web installs it on start (`docker compose restart web`)
+- Database dump: `docker/scripts/mac/dump-dev-db.sh` writes to `data/backups/`
 
-### Important Constraints
-- **No Docker access**: Claude Code runs inside the DevContainer and has no access to Docker commands
-- **No docker-compose**: Container management must be done from the host system
-- **Limited system access**: Only access to files and tools within the container environment
+### Git and Deploy
+- Claude commits its own changes; Andreas always pushes. Never run `git push`
+- Production (eagle1) is moving to a sparse checkout of this repository, deployed by GitHub Actions on push to `main`; `todo.md` holds the steps and, until the new deploy runs, the manual hotfix path
+- Writes on eagle1 and deletions of data need Andreas' OK first

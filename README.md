@@ -1,179 +1,91 @@
-# WSBETSWATCH - Reddit WallStreetBets Analysis
+# wsbetswatch
 
-Social media sentiment analysis for stock trading, focused on r/wallstreetbets discussions.
+Analysis of r/wallstreetbets: which stock tickers the subreddit mentions, how
+often, and how the discussion around them develops hour by hour. Production
+runs at <https://wsbetswat.ch>.
 
-## Project Overview
+## Apps
 
-This project analyzes Reddit discussions from r/wallstreetbets to identify stock ticker mentions, sentiment trends, and trading patterns. The system combines structured data storage (PostgreSQL) with semantic analysis capabilities (planned: ChromaDB + Ollama).
+- **stocks**: the ticker universe (`Stock`), loaded from the NASDAQ and NYSE
+  listings by `import_stock_listings`.
+- **reddit**: scraping r/wallstreetbets through the Reddit API (PRAW):
+  `ScrapeRun`, `RedditPost`, `RedditComment`, `PostSnapshot`,
+  `TickerMentionSnapshot` and the materialized view `HourlyTickerAggregate`.
+  `reddit_scrape` is the hourly run, `reddit_scrape_historical` fills the past;
+  the heatmap on `/` shows the result.
+- **analysis**: aggregated ticker statistics (`TickerStats`).
 
-## Technology Stack
+## Stack
 
-- **Backend**: Django 5.2.7 with Django REST Framework
-- **Database**: PostgreSQL 18
-- **Web Server**: NGINX with SSL (mkcert)
-- **Container**: Docker Compose development environment
-- **Python**: 3.13 (Debian Trixie)
-- **Data Analysis**: BeautifulSoup, Requests, tqdm
-- **Planned**: ChromaDB for vector storage, Ollama for LLM analysis
+Django 6.1 with Django REST Framework, Python 3.14, PostgreSQL 18, Node 26
+with Sass and Bootstrap for the static files. In development a Docker Compose
+stack with nginx and mkcert certificates; in production Gunicorn behind nginx.
 
-## Architecture
+## Layout
 
-### Django Apps
-
-#### `stocks`
-- **Purpose**: Stock ticker and exchange metadata management
-- **Data Sources**:
-  - NASDAQ listings: https://datahub.io/core/nasdaq-listings/_r/-/data/nasdaq-listed-symbols.csv
-  - NYSE listings: https://datahub.io/core/nyse-other-listings/_r/-/data/nyse-listed.csv
-- **Models**: `Stock`, `Exchange`
-- **Status**: ⏳ In development
-
-#### `reddit`
-- **Purpose**: Reddit post scraping and storage
-- **Target**: r/wallstreetbets
-- **Models**: `RedditPost`, `PostMention`
-- **Features**: Ticker mention detection, post metadata storage
-- **Status**: ⏳ Planned
-
-#### `analysis`
-- **Purpose**: Central analysis engine
-- **Features**:
-  - Sentiment analysis
-  - Ticker mention frequency
-  - Correlation: Social mentions vs. price movements
-  - ChromaDB integration for semantic search
-  - Ollama LLM integration
-- **Models**: `Sentiment`, `TrendAnalysis`, `TickerStats`
-- **Status**: ⏳ Planned
-
-### Future Extensions
-
-- **benzinga**: News feed integration
-- **twelvedata**: Market data API integration
-- **twitter/discord**: Additional social media sources
-
-## Project Structure
-
-```
-/workspace/
-├── code/                          # Django application
-│   ├── wsbetswatch_django/        # Project settings
-│   ├── stocks/                    # Stock ticker management
-│   ├── reddit/                    # Reddit scraping
-│   ├── analysis/                  # Analysis engine
-│   └── manage.py
-├── docker/                        # Docker configuration
-│   ├── compose.yml                # Docker Compose setup
-│   ├── config/                    # Service configurations
-│   │   ├── wsbetswatch-django-requirements.txt
-│   │   └── wsbetswatch-nginx-default.conf
-│   ├── scripts/                   # Entrypoint scripts
-│   └── *.Dockerfile
-├── data/containers/               # Persistent data volumes
-│   ├── wsbetswatch-django/
-│   ├── wsbetswatch-postgres/
-│   ├── wsbetswatch-pgadmin/
-│   └── wsbetswatch-nginx/
-└── .devcontainer/                 # VS Code DevContainer config
+```text
+code/                        Django project wsbetswatch_django and the apps,
+                             requirements.txt, package.json, static_src/
+docker/
+  compose.yml                the development stack
+  .env                       development configuration (not committed)
+  config/stack/              Dockerfiles, nginx.conf, dev/.env.example
+  config/prod/               .env.example for production
+  config/logrotate/          log rotation rule (dev container and production)
+  scripts/stack/             container entrypoints, shell.sh
+  scripts/mac/               trust-root-cert.sh, dump-dev-db.sh,
+                             init/setup-host-venv.sh
+data/                        local only, not committed: container data, backups
 ```
 
-## Docker Services
+## Quick start (Mac)
 
-- **wsbetswatch-django**: Django application (port 8000)
-- **wsbetswatch-postgres**: PostgreSQL database (port 5432)
-- **wsbetswatch-nginx**: Reverse proxy with SSL (ports 80, 443)
-- **wsbetswatch-pgadmin**: Database admin interface (port 5050)
-- **wsbetswatch-mkcert**: SSL certificate generation
+1. Copy `docker/config/stack/dev/.env.example` to `docker/.env` and fill it in;
+   the comment above each variable says what goes there.
+2. `wsbetswatch.local` must resolve to `127.0.0.1` (`/etc/hosts`), or use a
+   nip.io name such as `wsbetswatch.192-168-0-101.nip.io`
+   (it must be in `ALLOWED_HOSTS` and `MKCERT_NAMES`).
+3. Start the stack from `docker/`: `docker compose up -d`. The images are built
+   on first start.
+4. Trust the root CA mkcert created, once per machine:
+   `./docker/scripts/mac/trust-root-cert.sh`
+5. Fill the database: `docker compose exec web python manage.py migrate` for an
+   empty one, or restore a dump (see the header of `dump-dev-db.sh`). Then
+   `docker compose exec web python manage.py createsuperuser`.
+6. Optional, for VS Code: `./docker/scripts/mac/init/setup-host-venv.sh`
+   creates `.venv` in the repository root.
 
-## Development Workflow
+## Addresses
 
-### Phase 1: Stock Ticker Management ⏳ Current
-1. Download NASDAQ and NYSE listings
-2. Parse CSV files
-3. Create Stock and Exchange models
-4. Import ticker data into PostgreSQL
-5. Management command: `import_stock_listings`
+| What       | Where                                                    |
+|------------|----------------------------------------------------------|
+| Site       | <https://wsbetswatch.local:8443> (admin under `/admin/`) |
+| Health     | <https://wsbetswatch.local:8443/healthz/>                |
+| pgAdmin    | <https://127.0.0.1:5443> (this Mac only)                 |
+| PostgreSQL | `127.0.0.1:5433` (this Mac only)                         |
 
-### Phase 2: Reddit Scraping 📋 Next
-1. Create RedditPost and PostMention models
-2. Implement Reddit API/scraper
-3. Search for ticker mentions in posts
-4. Store posts with metadata
-5. Management command: `scrape_wallstreetbets`
+The ports leave 443 and 5432 to the swxtrader stack on the same Mac.
 
-### Phase 3: Basic Analysis 📋 Planned
-1. Ticker mention frequency counting
-2. Time-based aggregations
-3. Basic sentiment scoring
-4. Dashboard/API endpoints
+## Everyday commands
 
-### Phase 4: Advanced Analysis 📋 Future
-1. ChromaDB integration for semantic search
-2. Ollama LLM for content analysis
-3. Correlation analysis with market data
-4. Predictive modeling
-
-## Getting Started
-
-### Prerequisites
-- Docker and Docker Compose
-- VS Code with DevContainer support (recommended)
-
-### Setup
-
-1. Clone the repository
-2. Open in VS Code with DevContainer
-3. Container will automatically:
-   - Create Python virtual environment
-   - Install dependencies
-   - Initialize Django project
-   - Set up database
-
-### Database Access
-
-- **PostgreSQL**: `localhost:5432`
-  - Database: `wsbetswatchdb`
-  - User: `postgres`
-  - Password: `password123`
-
-- **pgAdmin**: http://localhost:5050
-  - Email: `andreas.schwab@softworx.at`
-  - Password: `admin`
-
-### Django Development
+From `docker/`:
 
 ```bash
-# Inside DevContainer
-source /.venv/bin/activate
-
-# Run migrations
-python manage.py migrate
-
-# Create superuser
-python manage.py createsuperuser
-
-# Run development server
-python manage.py runserver 0.0.0.0:8000
+docker compose exec web python -W error manage.py test   # test suite
+docker compose exec web python manage.py reddit_scrape   # one scrape run
+docker compose logs -f web                               # runserver output
+./scripts/stack/shell.sh                                 # shell in a container
+./scripts/mac/dump-dev-db.sh                             # dump to data/backups/
 ```
 
-## Configuration
-
-- **Timezone**: Europe/Vienna
-- **Allowed Hosts**: `localhost`, `wsbetswatch-django.local`
-- **Virtual Environment**: `/.venv`
-
-## Important Notes
-
-- Claude Code runs inside DevContainer (no Docker access)
-- Container management must be done from host system
-- All configuration files persist in `/data/containers/`
-- SSL certificates generated via mkcert
+- A new package goes into `code/requirements.txt`; the web container installs
+  it on its next start (`docker compose restart web`).
+- The `npm` service rebuilds the CSS whenever a file in `code/static_src/scss/`
+  changes.
+- Logs: `data/containers/web/log/app.log`, rotated daily by the `logrotate`
+  service.
 
 ## License
 
 Copyright (C) 2025 softworx by andreas schwab
-Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
-
-## Contributing
-
-This is a private development project focused on financial data analysis and sentiment tracking.
+Licensed under GPL v3 - see LICENSE file or <https://www.gnu.org/licenses/>

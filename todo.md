@@ -25,22 +25,6 @@
 > `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
 > `origin` trigger nothing until the workflow of step 37 is pushed.
 
-## Phase 2 — Structure in dev
-
-Each step ends in a commit with the tests green; steps 12 and 13 may land together. No dev stack has been built on this Mac yet, so steps 7 to 14 run the suite in a throwaway venv with SQLite (`reddit.tests analysis stocks` until step 11) and compare it with the run before the step (38 tests); from step 15 on the stack itself is checked.
-
-### 24. Fill docker/.env (Andreas)
-
-- Filled from the dev template, pgAdmin login `pgadmin@wsbetswatch.local` with the password of the old `compose.yml`; still empty: `SECRET_KEY` (new).
-- `host-mounts/.env.production` stays untouched until Andreas decides about it.
-- Check: `docker compose config` reports no missing variable.
-
-### 28. README.md and CLAUDE.md
-
-- `README.md`: basic project information only (purpose, apps, quick start with the new layout, the URLs `https://wsbetswatch.local:8443`, pgAdmin `https://127.0.0.1:5443`, db `127.0.0.1:5433`), no emojis.
-- `CLAUDE.md`: only correct what is wrong in the project part: work on the Mac with `docker compose exec web …`, `code/`, services `web`/`db`/`nginx`/`mkcert`/`pgadmin`/`npm`/`logrotate`, versions, `docker/.env`, deploy flow, commit yes and push never, `sync-files.sh` before commits that add or remove files.
-- Check: neither file mentions `code/backend`, the DevContainer or `wsbetswatch-django`.
-
 ## Phase 3 — Deploy files in the repository
 
 ### 29. Ship lists for the sparse checkout
@@ -48,6 +32,7 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 - From swxtrader: `docker/scripts/mac/sync-files.sh` with `ENV_SCRIPTS` = production only; `docker/scripts/prod/sync-prod-files.sh` with `ENV_PATHS` = `docker/config/prod/*`, `docker/scripts/prod/*`, `.github/*`; lists `docker/config/prod/prod-files.txt` and `docker/config/stack/dev/dev-files.txt`.
 - `DEV_ONLY`: `.claude/*`, `CLAUDE.md`, `todo.md`, `docker/compose.yml`, `docker/config/stack/*`, `docker/scripts/stack/*`, `docker/scripts/mac/*`, `docker/scripts/prod/sync-prod-files.sh`, `code/wsbetswatch_django/settings/settings_dev.py`.
 - Guard test `code/wsbetswatch_django/tests/test_ship_lists.py` from swxtrader's `core/tests/test_ship_lists.py`; it runs in `web` through the `/workspace` mount.
+- `CLAUDE.md`, section Git and Deploy: run `docker/scripts/mac/sync-files.sh` before a commit that adds or removes files, and commit the lists it writes in the same commit.
 - Check: guard green; deleting one entry from `prod-files.txt` turns it red with the hint to run `sync-files.sh`.
 
 ### 30. Deploy scripts
@@ -156,5 +141,6 @@ Each step ends in a commit with the tests green; steps 12 and 13 may land togeth
 
 Discussed point by point before any step is written:
 
+- `data/containers/web/host-mounts/.env.production`, the old copy of the production `.env`: keep or delete (Andreas decides; never read).
 - Scraper back in operation: Reddit login data, hourly systemd timer `wsbetswatch-scrape.service`/`.timer` installed by Andreas, materialized view `reddit_hourly_ticker_aggregate` created by a `RunSQL` migration, dev data copied to production.
 - Server move to the new eagle1 (eagle1 project, runbook 30): venv on Python 3.14, deploy through `deploy.sh`, new pinned host key in the workflow, check that the runner's OpenSSH negotiates the post-quantum key exchange.
