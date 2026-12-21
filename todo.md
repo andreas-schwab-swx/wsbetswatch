@@ -42,7 +42,8 @@
 
 ### 42. GitHub (Andreas)
 
-- Revoke the personal access token from `~/wsbetswatch_app/src/.git/config`; delete the secrets of `wsbetswatch-backend` (`GHUB_TOKEN`, `PROD_SSH_KEY` with the key `github_ssh` that eagle1 no longer accepts, `PROD_HOST`, `PROD_USER`, `PROD_SSH_PORT`); archive `wsbetswatch-backend`.
+- `wsbetswatch-backend` deleted on 2026-12-21, with its secrets and its old workflow; its 40 commits are in this repository's history and its last tree equals `code/backend` of 914ab98.
+- Open: revoke the classic personal access token (`ghp_`) from `~/wsbetswatch_app/src/.git/config` under https://github.com/settings/tokens.
 
 ### 43. Production (Claude, after OK)
 
