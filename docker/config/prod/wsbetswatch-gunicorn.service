@@ -61,16 +61,21 @@ KillMode=mixed
 KillSignal=SIGTERM
 
 # Security hardening: the file system is read-only for the app except
-# its data (static and media files), its logs, the socket directory and
-# its own /tmp. Code and venv stay read-only; the deploy writes them
-# outside the unit. ProtectSystem=strict leaves /home to ProtectHome=:
-# read-only keeps code, venv, .env and ~/.ssh out of the app's reach,
-# and ReadWritePaths opens data/ again.
+# its logs, the socket directory and its own /tmp; the app writes no
+# other file (no uploads, no file cache or sessions). Code, venv and
+# data/ stay read-only; the deploy writes them outside the unit.
 ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=/home/wsbetswatch/wsbetswatch_app/data /var/log/wsbetswatch_app /run/wsbetswatch
-# Own /tmp and /var/tmp, emptied on stop (Django keeps large uploads
-# there while they arrive)
+ReadWritePaths=/var/log/wsbetswatch_app /run/wsbetswatch
+# /home is an empty tmpfs for the app: ~/.ssh (deploy key), .env and the
+# other homes are out of its sight. Only code, venv and data/ (static
+# files, listing CSVs) come back, read-only.
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/wsbetswatch/wsbetswatch_app/code /home/wsbetswatch/wsbetswatch_app/.venv /home/wsbetswatch/wsbetswatch_app/data
+# Files the app creates are for its user only (0600, directories 0700);
+# gunicorn sets its own --umask for the socket
+UMask=0077
+# Own /tmp and /var/tmp, emptied on stop (Django would keep large
+# uploads there while they arrive)
 PrivateTmp=yes
 # Own /dev with the pseudo devices only (null, zero, urandom, ...);
 # /dev/shm for --worker-tmp-dir stays
@@ -88,8 +93,13 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-# /proc shows the unit's own processes only
+# /proc shows the unit's own processes only, and none of the system
+# wide files (meminfo, cpuinfo, ...)
 ProtectProc=invisible
+ProcSubset=pid
+# No memory that is writable and executable at once; Ubuntu's Python
+# 3.14 has its JIT off unless PYTHON_JIT=1, psycopg2 and numpy need none
+MemoryDenyWriteExecute=yes
 # No namespaces, realtime scheduling, personality changes or foreign
 # system call ABIs
 RestrictNamespaces=yes
@@ -99,13 +109,19 @@ SystemCallArchitectures=native
 # Sockets: AF_UNIX for nginx, AF_INET/AF_INET6 for PostgreSQL on
 # localhost, SMTP (mail.wsbetswat.ch:587) and DNS (127.0.0.53)
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-# The system calls of an ordinary service, others fail with EPERM; not
+# The system calls of an ordinary service without the ones that change
+# resource limits and priorities; others fail with EPERM. Not
 # ~@privileged on top, it holds chown(), which gunicorn calls on its
 # socket when it binds
 SystemCallFilter=@system-service
+SystemCallFilter=~@resources
 SystemCallErrorNumber=EPERM
 # Not RemoveIPC=: on stop it removes the IPC objects of the unit's group
-# as well, and www-data belongs to nginx and the other sites
+# as well, and www-data belongs to nginx and the other sites.
+# Not PrivateUsers=: in its user namespace only the unit's user and
+# group exist, and systemd cannot enter /home/wsbetswatch (0750,
+# group wsbetswatch) to start gunicorn; with the empty capability set
+# above it would add nothing.
 
 [Install]
 WantedBy=multi-user.target
