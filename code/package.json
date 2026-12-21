@@ -18,7 +18,7 @@
   "author": "softworx by andreas schwab",
   "license": "GPL-3.0",
   "dependencies": {
-    "@fontsource-utils/scss": "^0.2.4",
+    "@fontsource-utils/scss": "^0.3.0",
     "@fontsource/fira-sans": "^5.3.1",
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@popperjs/core": "^2.11.8",
