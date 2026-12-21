@@ -86,10 +86,11 @@ LOGGING = {
             'style': '{',
         },
     },
-
-
-
-
+    'filters': {
+        'require_debug_false': {
+            '()': 'django.utils.log.RequireDebugFalse',
+        },
+    },
     'handlers': {
         # Only logrotate rotates (docker/config/logrotate/wsbetswatch_app);
         # WatchedFileHandler reopens the file it moved
@@ -105,14 +106,30 @@ LOGGING = {
             'class': 'logging.StreamHandler',
             'formatter': 'verbose',
         },
+        # Django's error mail to ADMINS, the same entry as in settings_dev.py
+        'mail_admins': {
+            'level': 'ERROR',
+            'class': 'django.utils.log.AdminEmailHandler',
+            'filters': ['require_debug_false'],
+        },
     },
     'root': {
         'handlers': ['file', 'console'],
         'level': 'INFO',
     },
     'loggers': {
+        # Replaces Django's default handlers, and with them its error mail;
+        # django.security (DisallowedHost of probes for the vhost's mail
+        # names) stays in the file
         'django': {
             'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        # Brings the error mail back: every unhandled exception (HTTP 500)
+        # goes to ADMINS; 4xx are WARNING and stay in the file
+        'django.request': {
+            'handlers': ['file', 'console', 'mail_admins'],
             'level': 'INFO',
             'propagate': False,
         },
