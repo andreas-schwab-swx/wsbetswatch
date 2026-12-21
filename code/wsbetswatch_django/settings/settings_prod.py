@@ -106,11 +106,13 @@ LOGGING = {
             'class': 'logging.StreamHandler',
             'formatter': 'verbose',
         },
-        # Django's error mail to ADMINS, the same entry as in settings_dev.py
+        # Django's error mail to ADMINS, the same entry as in
+        # settings_dev.py; its reporter leaves the settings out of the mail
         'mail_admins': {
             'level': 'ERROR',
             'class': 'django.utils.log.AdminEmailHandler',
             'filters': ['require_debug_false'],
+            'reporter_class': 'wsbetswatch_django.error_reporting.SafeExceptionReporter',
         },
     },
     'root': {

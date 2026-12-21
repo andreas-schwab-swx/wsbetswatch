@@ -67,6 +67,7 @@ code/stocks/models.py
 code/stocks/views.py
 code/wsbetswatch_django/__init__.py
 code/wsbetswatch_django/asgi.py
+code/wsbetswatch_django/error_reporting.py
 code/wsbetswatch_django/health.py
 code/wsbetswatch_django/middleware.py
 code/wsbetswatch_django/settings/__init__.py

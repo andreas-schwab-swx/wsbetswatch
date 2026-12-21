@@ -89,12 +89,14 @@ LOGGING = {
             'formatter': 'compact',
         },
         # Django's error mail to ADMINS, the same entry as in
-        # settings_prod.py; with DEBUG on the error page shows instead,
-        # the tests (DEBUG off) send it to their outbox
+        # settings_prod.py; its reporter leaves the settings out of the
+        # mail. With DEBUG on the error page shows instead, the tests
+        # (DEBUG off) send it to their outbox
         'mail_admins': {
             'level': 'ERROR',
             'class': 'django.utils.log.AdminEmailHandler',
             'filters': ['require_debug_false'],
+            'reporter_class': 'wsbetswatch_django.error_reporting.SafeExceptionReporter',
         },
     },
     'root': {

@@ -9,6 +9,7 @@ import logging
 from contextlib import ExitStack
 from unittest import mock
 
+from django.conf import settings
 from django.core import mail
 from django.core.mail import mail_admins
 from django.test import TestCase, override_settings
@@ -98,28 +99,53 @@ def mail_handlers_only(*logger_names):
 @override_settings(ROOT_URLCONF=__name__)
 class ErrorMailTest(TestCase):
     """
-    The LOGGING setting mails an unhandled error to ADMINS, a request for a
-    host outside ALLOWED_HOSTS not.
+    The LOGGING setting mails an unhandled error to ADMINS, without the
+    settings, and a request for a host outside ALLOWED_HOSTS not.
 
     The LOGGING of settings_dev.py and settings_prod.py replaces Django's
     default handlers, so its own error mail has to be wired up again; the
     deploy runs this test with the production LOGGING (settings_test.py).
     """
 
+    def request_failing_view(self):
+        """
+        Request the failing view, with only the mail handlers active.
+
+        Returns:
+            The response, an HTTP 500
+        """
+        self.client.raise_request_exception = False
+        with mail_handlers_only("django.request"):
+            return self.client.get("/fail/")
+
     def test_unhandled_error_mails_admins(self):
         """
         An exception in a view answers 500 and sends one mail to ADMINS.
         """
-        self.client.raise_request_exception = False
-        with mail_handlers_only("django.request"):
-            resp = self.client.get("/fail/")
+        resp = self.request_failing_view()
         self.assertEqual(resp.status_code, 500)
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
-        # Short failure messages only: the body lists the settings, and a
-        # failing run in the deploy must not copy them into its log
+        # Short failure messages only: a failing run in the deploy must not
+        # copy the mail into its log
         self.assertTrue("Internal Server Error: /fail/" in message.subject, "subject names no 500")
         self.assertTrue("RuntimeError at /fail/" in message.body, "body names no RuntimeError")
+        self.assertTrue("Traceback (most recent call last):" in message.body, "body has no traceback")
+
+    def test_error_mail_carries_no_settings(self):
+        """
+        The error mail lists no setting, carries no value of the environment
+        such as REDDIT_CLIENT_ID and keeps no empty heading of them.
+        """
+        self.request_failing_view()
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        # The failure messages name settings and headings, never a value
+        listed = [name for name in dir(settings) if name.isupper() and f"\n{name} = " in body]
+        self.assertEqual(listed, [], "body lists these settings")
+        self.assertFalse(settings.REDDIT_CLIENT_ID in body, "body carries REDDIT_CLIENT_ID")
+        for heading in ("Installed Applications:", "Installed Middleware:", "Settings:"):
+            self.assertFalse(heading in body, f"body keeps the heading {heading!r}")
 
     def test_disallowed_host_sends_no_mail(self):
         """

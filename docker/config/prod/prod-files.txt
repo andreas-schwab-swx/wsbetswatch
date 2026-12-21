@@ -100,3 +100,6 @@ docker/config/prod/wsbetswatch-gunicorn.service
 
 # Added 2026-12-21
 .github/workflows/deploy.yml
+
+# Added 2026-12-21
+code/wsbetswatch_django/error_reporting.py

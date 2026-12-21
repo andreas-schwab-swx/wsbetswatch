@@ -221,9 +221,9 @@ REDDIT_PASSWORD = env('REDDIT_PASSWORD', default='')
 # Email: error mails go to ADMINS. The LOGGING of settings_dev.py and
 # settings_prod.py replaces Django's default handlers, so each wires the
 # mail up again: its mail_admins handler on django.request mails every
-# unhandled exception (HTTP 500) when DEBUG is off. The mailer itself is
-# MAILERS, set per environment: Django
-# 6.1 deprecates EMAIL_BACKEND, EMAIL_HOST and the other connection
+# unhandled exception (HTTP 500) when DEBUG is off, without the settings
+# (error_reporting.py). The mailer itself is MAILERS, set per environment:
+# Django 6.1 deprecates EMAIL_BACKEND, EMAIL_HOST and the other connection
 # settings in its favour.
 ADMINS = [env('ADMIN_EMAIL')]
 SERVER_EMAIL = env('SERVER_EMAIL')
