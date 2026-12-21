@@ -62,13 +62,50 @@ KillSignal=SIGTERM
 
 # Security hardening: the file system is read-only for the app except
 # its data (static and media files), its logs, the socket directory and
-# /tmp. Code and venv stay read-only; the deploy writes them outside the
-# unit. ProtectSystem=strict leaves /home to ProtectHome=: read-only
-# keeps code, venv, .env and ~/.ssh out of the app's reach, and
-# ReadWritePaths opens data/ again.
+# its own /tmp. Code and venv stay read-only; the deploy writes them
+# outside the unit. ProtectSystem=strict leaves /home to ProtectHome=:
+# read-only keeps code, venv, .env and ~/.ssh out of the app's reach,
+# and ReadWritePaths opens data/ again.
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/wsbetswatch/wsbetswatch_app/data /var/log/wsbetswatch_app /run/wsbetswatch /tmp
+ReadWritePaths=/home/wsbetswatch/wsbetswatch_app/data /var/log/wsbetswatch_app /run/wsbetswatch
+# Own /tmp and /var/tmp, emptied on stop (Django keeps large uploads
+# there while they arrive)
+PrivateTmp=yes
+# Own /dev with the pseudo devices only (null, zero, urandom, ...);
+# /dev/shm for --worker-tmp-dir stays
+PrivateDevices=yes
+# No privileges or capabilities to gain (setuid binaries, file
+# capabilities) and no SUID/SGID files to create
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+# Kernel settings, modules and log, cgroups, clock and host name stay
+# out of reach
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# /proc shows the unit's own processes only
+ProtectProc=invisible
+# No namespaces, realtime scheduling, personality changes or foreign
+# system call ABIs
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# Sockets: AF_UNIX for nginx, AF_INET/AF_INET6 for PostgreSQL on
+# localhost, SMTP (mail.wsbetswat.ch:587) and DNS (127.0.0.53)
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The system calls of an ordinary service, others fail with EPERM; not
+# ~@privileged on top, it holds chown(), which gunicorn calls on its
+# socket when it binds
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Not RemoveIPC=: on stop it removes the IPC objects of the unit's group
+# as well, and www-data belongs to nginx and the other sites
 
 [Install]
 WantedBy=multi-user.target
