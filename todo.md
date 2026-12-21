@@ -22,13 +22,6 @@
 > to `main` since 2026-12-21 (first run 884379d); the old layout, the
 > repository `wsbetswatch-backend` and its token are gone.
 
-## Phase 5 — Cut-over
-
-### 39. First deploy through the new workflow (Andreas)
-
-- Ran 2026-12-21 10:34 UTC (884379d): all 8 steps green, readiness OK, 47 tests (6 skipped: `test_ship_lists`, dev only), no migrations; Django 6.1.4, gunicorn 26.2.0, the unit runs from `code/`; `/`, `/healthz/`, `/admin/login/` and the static files return 200.
-- Open: Andreas logs in to the admin once.
-
 ## Not planned yet
 
 Discussed point by point before any step is written:
