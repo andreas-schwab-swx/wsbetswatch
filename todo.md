@@ -26,6 +26,7 @@
 
 Discussed point by point before any step is written:
 
+- Requests for the vhost's other names (`autoconfig.`, `autodiscover.`, `mail.`, `webmail.`, `admin.wsbetswat.ch`) that nginx's rewrites do not catch reach Django and log `DisallowedHost` as ERROR (first one: `autoconfig.wsbetswat.ch`, 2026-12-21 10:46 UTC); they answer 400, but would turn into admin mails once the 500 mails work, as `django.security` mails admins by default.
 - Unhandled errors (HTTP 500) are not mailed in production: the `django` logger of `settings_prod.py` (file and console, `propagate: False`) replaces Django's default handlers and with them `mail_admins`, against the comment above `ADMINS` in `settings.py`.
 - HSTS is sent twice: nginx (`max-age=63072000; includeSubDomains; preload`) and Django (one year).
 - Major updates left out on 2026-12-21: gunicorn 27 (touches the unit's options), sass 2, `@fontsource-utils/scss` 0.3.
