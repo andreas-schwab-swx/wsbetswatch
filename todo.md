@@ -33,13 +33,6 @@
 
 ## Phase 4 — Prepare production
 
-### 34. Sparse checkout in ~/wsbetswatch_app
-
-- Needs phases 2 and 3 pushed to `origin` (Andreas); without the workflow this push triggers nothing.
-- As `wsbetswatch` (Claude, after OK): `git init`, remote `origin`, `fetch`, `sparse-checkout init --no-cone`, `set --stdin` from `docker/config/prod/prod-files.txt` of `origin/main`, checkout `main`; the existing `.venv`, `.env`, `deploy.sh`, `src/`, `logs/`, `staticfiles/`, `media/`, `backup/` do not collide. `data/` exists already and holds the two listing CSVs of `import_stock_listings` (`DATA_DIR`); they stay there.
-- `rsync -a media/ data/media/`; move `backup/` to `data/backups/`; archive `logs/` to `data/backups/logs-<date>.tgz`. `staticfiles/` is not moved: the first deploy fills `data/staticfiles/`.
-- Check: `git status` clean; `code/manage.py` present; `settings_dev.py`, `docker/compose.yml` absent.
-
 ### 35. Root steps on eagle1 (Andreas)
 
 - `/etc/sudoers.d/wsbetswatch`: `wsbetswatch ALL=(root) NOPASSWD: /usr/bin/systemctl restart wsbetswatch-gunicorn.service`; `visudo -c`.
@@ -94,8 +87,9 @@
 
 ### 43. Production (Claude, after OK)
 
-- Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after `data/media/` is verified), `logs/` (archived in step 34).
-- Check: the site still works; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
+- Archive `logs/` to `data/backups/logs-<date>.tgz`: the old app writes `logs/wsbetswatch.log` until its `LOG_DIR` changes in step 36, so the archive is taken only now.
+- Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after a last `rsync -a media/ data/media/`; empty on 2026-12-21), `logs/`.
+- Check: the site still works; `git status` shows nothing untracked; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
 
 ### 44. Mac (Claude, after OK)
 

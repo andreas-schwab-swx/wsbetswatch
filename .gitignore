@@ -64,9 +64,11 @@ data/containers/wsbetswatch-postgres/
 # Local backups (bundles, dumps, archives)
 data/backups/
 
-# Production only: the sparse checkout's data directory
+# Production only: the sparse checkout's data directory, with the
+# listing CSVs import_stock_listings writes to DATA_DIR
 /data/staticfiles/
 /data/media/
+/data/*.csv
 
 # IDE and editors
 .vscode/
