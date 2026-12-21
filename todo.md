@@ -26,7 +26,7 @@
 
 Discussed point by point before any step is written:
 
-- `mail.`, `webmail.` and `admin.wsbetswat.ch` are in the vhost's `server_name` but not in `ALLOWED_HOSTS`: a request for them reaches Django, answers 400 and logs `DisallowedHost` as ERROR (no mail, `test_disallowed_host_sends_no_mail` locks it). Two such answers within 3 hours ban the client on 80/443 for good (fail2ban jail `modsecurity`). `autoconfig.` and `autodiscover.` are settled since 2026-12-21: nginx answers them with 404 (`snippets/mail-autoconfig.conf`).
+- `mail.wsbetswat.ch` is in the vhost's `server_name` but not in `ALLOWED_HOSTS`: a request for it reaches Django, answers 400 and logs `DisallowedHost` as ERROR (no mail, `test_disallowed_host_sends_no_mail` locks it). Two such answers within 3 hours ban the client on 80/443 for good (fail2ban jail `modsecurity`). The other names never reach Django: nginx redirects `webmail.` and `admin.` to Usermin (:20000) and Webmin (:10000), and answers `autoconfig.` and `autodiscover.` with 404 since 2026-12-21 (`snippets/mail-autoconfig.conf`).
 - Major updates left out on 2026-12-21: gunicorn 27 (touches the unit's options), sass 2, `@fontsource-utils/scss` 0.3.
 - swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest); both projects are meant to run the same pins.
 - `ProtectSystem=strict` leaves `/home` writable (systemd hands `/home` to `ProtectHome=`, which the unit does not set): the gunicorn service can write `code/` and `.env`, and gunicorn 26 creates its control socket in `~/.gunicorn/`. `ProtectHome=read-only` would close it, with the control socket moved under `/run/wsbetswatch` or switched off; swxtrader's unit has the same gap.
