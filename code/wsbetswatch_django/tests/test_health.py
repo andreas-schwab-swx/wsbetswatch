@@ -78,9 +78,10 @@ def mail_handlers_only(*logger_names):
     """
     Keep only the AdminEmailHandler of each named logger while the block runs.
 
-    The file and console handlers stay quiet, so a deploy's test run writes
-    no made-up error into the production log; a mail handler the LOGGING
-    setting attaches still fires, which is what the tests check.
+    The console handler stays quiet, so the test output shows no made-up
+    error (the file handlers write into the run's own log directory, see
+    wsbetswatch_django/test_runner.py); a mail handler the LOGGING setting
+    attaches still fires, which is what the tests check.
 
     Args:
         *logger_names: Names of the loggers a record passes on its way up

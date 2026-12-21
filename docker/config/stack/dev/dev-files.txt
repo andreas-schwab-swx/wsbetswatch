@@ -76,8 +76,10 @@ code/wsbetswatch_django/settings/settings_dev.py
 code/wsbetswatch_django/settings/settings_prod.py
 code/wsbetswatch_django/settings/settings_test.py
 code/wsbetswatch_django/templates/base.html
+code/wsbetswatch_django/test_runner.py
 code/wsbetswatch_django/tests/__init__.py
 code/wsbetswatch_django/tests/test_health.py
+code/wsbetswatch_django/tests/test_log_sandbox.py
 code/wsbetswatch_django/tests/test_ship_lists.py
 code/wsbetswatch_django/urls.py
 code/wsbetswatch_django/views.py

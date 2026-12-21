@@ -236,3 +236,15 @@ DATA_DIR = env('DATA_DIR')
 
 # Log directory: the file handlers of settings_dev.py and settings_prod.py write here
 LOG_DIR = env('LOG_DIR')
+
+# A test run's own log directory outranks the configured one: a --parallel
+# worker process loads the settings fresh and never runs the project
+# runner's setup, so this is its only redirect, read before settings_dev.py
+# and settings_prod.py build their LOGGING filenames from LOG_DIR. The
+# variable exists only inside the process tree of a test run
+# (wsbetswatch_django/test_runner.py exports it).
+LOG_DIR = os.environ.get('WSBETSWATCH_TEST_LOG_DIR', LOG_DIR)
+
+# Every test run, in dev and in the deploy, logs into its own directory and
+# never into the real log files (wsbetswatch_django/test_runner.py)
+TEST_RUNNER = 'wsbetswatch_django.test_runner.WsbTestRunner'

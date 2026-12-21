@@ -103,3 +103,7 @@ docker/config/prod/wsbetswatch-gunicorn.service
 
 # Added 2026-12-21
 code/wsbetswatch_django/error_reporting.py
+
+# Added 2026-12-21
+code/wsbetswatch_django/test_runner.py
+code/wsbetswatch_django/tests/test_log_sandbox.py
