@@ -33,12 +33,6 @@
 
 ## Phase 4 — Prepare production
 
-### 32. Deploy key for git on the server
-
-- As `wsbetswatch` (Claude, after OK): `ssh-keygen -t ed25519` into `~/.ssh/` (the private key never leaves the server), `~/.ssh/config` entry for `github.com`, GitHub's host key in `known_hosts`.
-- Andreas adds the public key to `wsbetswatch` as a read-only deploy key.
-- Check: `git ls-remote git@github.com:andreas-schwab-swx/wsbetswatch.git` works as `wsbetswatch`.
-
 ### 33. Key for GitHub Actions
 
 - Andreas creates an ed25519 key pair, stores the private key as secret `PROD_SSH_KEY` and sets `PROD_HOST`, `PROD_USER` (`wsbetswatch`), `PROD_SSH_PORT` if not 22.
