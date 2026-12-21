@@ -40,11 +40,6 @@
 
 ## Phase 6 — Cleanup after the first successful deploy
 
-### 42. GitHub (Andreas)
-
-- `wsbetswatch-backend` deleted on 2026-12-21, with its secrets and its old workflow; its 40 commits are in this repository's history and its last tree equals `code/backend` of 914ab98.
-- Open: revoke the classic personal access token (`ghp_`) from `~/wsbetswatch_app/src/.git/config` under https://github.com/settings/tokens.
-
 ### 43. Production (Claude, after OK)
 
 - Archive `logs/` to `data/backups/logs-<date>.tgz`: the old app writes `logs/wsbetswatch.log` until its `LOG_DIR` changes in step 36, so the archive is taken only now.
