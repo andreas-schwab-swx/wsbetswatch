@@ -48,11 +48,6 @@
 - Ran 2026-12-21 10:34 UTC (884379d): all 8 steps green, readiness OK, 47 tests (6 skipped: `test_ship_lists`, dev only), no migrations; Django 6.1.4, gunicorn 26.2.0, the unit runs from `code/`; `/`, `/healthz/`, `/admin/login/` and the static files return 200.
 - Open: Andreas logs in to the admin once.
 
-### 40. Switch the nginx aliases (Andreas)
-
-- Diff `/etc/nginx/sites-available/wsbetswat.ch.conf` against `docker/config/prod/nginx/wsbetswat.ch.conf`: only the header and the three alias lines (`/favicon.ico`, `/static/`, `/media/` into `data/`) may differ; anything else Virtualmin changed goes into the repo copy first. Then install the repo copy, `nginx -t`, reload.
-- Check: CSS, JS, fonts and images return 200 from the new build.
-
 ### 41. Check the restricted Actions key
 
 - The private key of the Actions key (`SHA256:873k4leo/hdscLnKg8vySsQ4tv1Srw1fd5zjEZegW7w`) exists only as the secret `PROD_SSH_KEY`; if it is lost or in doubt, a new pair replaces the secret and the `authorized_keys` line.
