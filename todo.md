@@ -33,15 +33,6 @@
 
 ## Phase 4 — Prepare production
 
-### 35. Root steps on eagle1 (Andreas)
-
-- `/etc/sudoers.d/wsbetswatch`: `wsbetswatch ALL=(root) NOPASSWD: /usr/bin/systemctl restart wsbetswatch-gunicorn.service`; `visudo -c`.
-- `ALTER ROLE wsbetswatch CREATEDB;` as postgres.
-- Create `/var/log/wsbetswatch_app`, owner `wsbetswatch` (missing on the new eagle1).
-- Install `docker/config/logrotate/wsbetswatch_app` to `/etc/logrotate.d/wsbetswatch_app`.
-- Install `docker/config/prod/wsbetswatch-gunicorn.service` to `/etc/systemd/system/`, `systemctl daemon-reload`; no restart (the venv still has the old packages).
-- Check: `sudo -l -U wsbetswatch` lists exactly the one rule; `logrotate -d /etc/logrotate.d/wsbetswatch_app` without errors.
-
 ### 36. Production .env (Andreas)
 
 - Put the value of `REDDIT_USER_AGENT` in double quotes (it contains parentheses).
