@@ -35,7 +35,7 @@
 
 ### 36. Production .env (Andreas)
 
-- Rebuilt on 2026-12-21 from `docker/config/prod/.env.example`, line for line like the template (as dev's `.env` follows its own), with every value that is no secret filled in; the former file is `.env.old` (mode 600).
+- Rebuilt on 2026-12-21 from `docker/config/prod/.env.example`, line for line like the template (as dev's `.env` follows its own), with every value that is no secret filled in; the former file was kept as `.env.old` until Andreas had carried the secrets over, then deleted.
 - Andreas fills in from `.env.old`: `SECRET_KEY`, `DB_PASSWORD`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` (in double quotes, it contains parentheses), `REDDIT_USERNAME`, `REDDIT_PASSWORD`; new: `ADMIN_EMAIL`, `EMAIL_HOST_PASSWORD` (mail password of `wsbetswatch`, the SMTP login on `mail.wsbetswat.ch:587`).
 - Optional, as for swxtrader: aliases `server@wsbetswat.ch` and `noreply@wsbetswat.ch` to `wsbetswatch@wsbetswat.ch` in Virtualmin, so bounces reach a mailbox.
 - The file must work for `set -a; source` and for systemd's `EnvironmentFile`: a value with `$` or backticks in single quotes.
@@ -80,7 +80,6 @@
 ### 43. Production (Claude, after OK)
 
 - Archive `logs/` to `data/backups/logs-<date>.tgz`: the old app writes `logs/wsbetswatch.log` until its `LOG_DIR` changes in step 36, so the archive is taken only now.
-- Andreas deletes `~/wsbetswatch_app/.env.old`.
 - Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after a last `rsync -a media/ data/media/`; empty on 2026-12-21), `logs/`.
 - Check: the site still works; `git status` shows nothing untracked; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
 
