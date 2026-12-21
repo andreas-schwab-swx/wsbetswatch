@@ -40,12 +40,6 @@
 
 ## Phase 6 — Cleanup after the first successful deploy
 
-### 43. Production (Claude, after OK)
-
-- Archive `logs/` to `data/backups/logs-<date>.tgz`: the old app writes `logs/wsbetswatch.log` until its `LOG_DIR` changes in step 36, so the archive is taken only now.
-- Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after a last `rsync -a media/ data/media/`; empty on 2026-12-21), `logs/`.
-- Check: the site still works; `git status` shows nothing untracked; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
-
 ### 44. Mac (Claude, after OK)
 
 - Remove the remote `backend-prod`.
