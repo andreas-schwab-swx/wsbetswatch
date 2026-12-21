@@ -43,12 +43,6 @@
 
 ## Phase 5 — Cut-over
 
-### 38. Clean venv
-
-- The workflow is committed (`.github/workflows/deploy.yml`), so the next push of `main` starts the first deploy: Andreas pushes only after this step.
-- Right before the first deploy (Claude, after OK): `python3 -m venv --clear ~/wsbetswatch_app/.venv`, `pip install -U pip wheel`; the deploy installs the requirements.
-- Check: `pip list` shows only pip and wheel.
-
 ### 39. First deploy through the new workflow (Andreas)
 
 - Andreas pushes `main` with the workflow (or starts it by hand under Actions, `workflow_dispatch`).
