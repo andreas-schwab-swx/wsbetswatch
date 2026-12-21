@@ -1,6 +1,6 @@
 # Repository restructuring — TODO
 
-**Status:** `active` · **Last reviewed:** 2026-12-20
+**Status:** `active` · **Last reviewed:** 2026-12-21
 
 > Plan to move wsbetswatch to the layout of swxtrader: one repository
 > `wsbetswatch` with the Django project in `code/` and the Docker stack in
@@ -24,6 +24,12 @@
 > the bundle and `merge --ff-only` in `~/wsbetswatch_app/src`, then build,
 > `migrate`, `collectstatic`, HUP to the Gunicorn master. Pushes to
 > `origin` trigger nothing until the workflow of step 37 is pushed.
+>
+> Production runs on the new eagle1 (Ubuntu 26.04, reinstalled 2026-12-20)
+> in the old layout, restored by runbook 30 of the eagle1 project
+> (`~/Documents/IT-Administration/eagle1`): `src/`, the venv on Python 3.14
+> with gunicorn 23.0.0 installed by hand, the old unit from the reference
+> tar. Phases 4 to 6 start from that state.
 
 ## Phase 4 — Prepare production
 
@@ -42,7 +48,7 @@
 ### 34. Sparse checkout in ~/wsbetswatch_app
 
 - Needs phases 2 and 3 pushed to `origin` (Andreas); without the workflow this push triggers nothing.
-- As `wsbetswatch` (Claude, after OK): `git init`, remote `origin`, `fetch`, `sparse-checkout init --no-cone`, `set --stdin` from `docker/config/prod/prod-files.txt` of `origin/main`, checkout `main`; the existing `.venv`, `.env`, `src/`, `logs/`, `staticfiles/`, `media/`, `backup/` do not collide.
+- As `wsbetswatch` (Claude, after OK): `git init`, remote `origin`, `fetch`, `sparse-checkout init --no-cone`, `set --stdin` from `docker/config/prod/prod-files.txt` of `origin/main`, checkout `main`; the existing `.venv`, `.env`, `deploy.sh`, `src/`, `logs/`, `staticfiles/`, `media/`, `backup/` do not collide. `data/` exists already and holds the two listing CSVs of `import_stock_listings` (`DATA_DIR`); they stay there.
 - `rsync -a media/ data/media/`; move `backup/` to `data/backups/`; archive `logs/` to `data/backups/logs-<date>.tgz`. `staticfiles/` is not moved: the first deploy fills `data/staticfiles/`.
 - Check: `git status` clean; `code/manage.py` present; `settings_dev.py`, `docker/compose.yml` absent.
 
@@ -50,7 +56,7 @@
 
 - `/etc/sudoers.d/wsbetswatch`: `wsbetswatch ALL=(root) NOPASSWD: /usr/bin/systemctl restart wsbetswatch-gunicorn.service`; `visudo -c`.
 - `ALTER ROLE wsbetswatch CREATEDB;` as postgres.
-- `/var/log/wsbetswatch_app`: remove the stale files of UID 1008, owner `wsbetswatch`.
+- Create `/var/log/wsbetswatch_app`, owner `wsbetswatch` (missing on the new eagle1).
 - Install `docker/config/logrotate/wsbetswatch_app` to `/etc/logrotate.d/wsbetswatch_app`.
 - Install `docker/config/prod/wsbetswatch-gunicorn.service` to `/etc/systemd/system/`, `systemctl daemon-reload`; no restart (the venv still has the old packages).
 - Check: `sudo -l -U wsbetswatch` lists exactly the one rule; `logrotate -d /etc/logrotate.d/wsbetswatch_app` without errors.
@@ -58,7 +64,7 @@
 ### 36. Production .env (Andreas)
 
 - Put the value of `REDDIT_USER_AGENT` in double quotes (it contains parentheses).
-- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV`.
+- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `DATA_DIR=/home/wsbetswatch/wsbetswatch_app/data` (if it points elsewhere), `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV`.
 - The file must work for `set -a; source` and for systemd's `EnvironmentFile`.
 - Check: `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0 (no output of values).
 
@@ -66,7 +72,8 @@
 
 ### 37. GitHub workflow
 
-- `.github/workflows/deploy.yml` as in swxtrader: on push to `main` and `workflow_dispatch`; the runner's OpenSSH; eagle1's host key pinned (the one swxtrader pins); `timeout-minutes: 30`; secrets `PROD_SSH_KEY`, `PROD_HOST`, `PROD_USER`, `PROD_SSH_PORT`; command `bash /home/wsbetswatch/wsbetswatch_app/docker/scripts/prod/deploy.sh`.
+- `.github/workflows/deploy.yml` as in swxtrader: on push to `main` and `workflow_dispatch`; the runner's OpenSSH; the ed25519 host key of the new eagle1 pinned (`ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzBMdH0…`, compared with the eagle1 project before pinning; swxtrader on `origin/main` still pins the old one); `timeout-minutes: 30`; secrets `PROD_SSH_KEY`, `PROD_HOST`, `PROD_USER`, `PROD_SSH_PORT`; command `bash /home/wsbetswatch/wsbetswatch_app/docker/scripts/prod/deploy.sh`.
+- Key exchange: eagle1 offers `mlkem768x25519-sha256` first and `curve25519-sha256` as fallback, so the runner's OpenSSH connects either way.
 - Written only now: its push starts the first deploy (step 39).
 - Check: `actionlint` or a YAML parse passes.
 
@@ -82,7 +89,7 @@
 
 ### 40. Switch the nginx aliases (Andreas)
 
-- In `/etc/nginx/sites-available/wsbetswat.ch.conf`: `/static/` → `/home/wsbetswatch/wsbetswatch_app/data/staticfiles/`, `/media/` → `/home/wsbetswatch/wsbetswatch_app/data/media/`; `nginx -t`, reload.
+- Diff `/etc/nginx/sites-available/wsbetswat.ch.conf` against `docker/config/prod/nginx/wsbetswat.ch.conf`: only the header and the three alias lines (`/favicon.ico`, `/static/`, `/media/` into `data/`) may differ; anything else Virtualmin changed goes into the repo copy first. Then install the repo copy, `nginx -t`, reload.
 - Check: CSS, JS, fonts and images return 200 from the new build.
 
 ### 41. Check the restricted Actions key
@@ -116,4 +123,3 @@ Discussed point by point before any step is written:
 
 - `data/containers/web/host-mounts/.env.production`, the old copy of the production `.env`: keep or delete (Andreas decides; never read).
 - Scraper back in operation: Reddit login data, hourly systemd timer `wsbetswatch-scrape.service`/`.timer` installed by Andreas, materialized view `reddit_hourly_ticker_aggregate` created by a `RunSQL` migration, dev data copied to production.
-- Server move to the new eagle1 (eagle1 project, runbook 30): venv on Python 3.14, deploy through `deploy.sh`, new pinned host key in the workflow, check that the runner's OpenSSH negotiates the post-quantum key exchange.
