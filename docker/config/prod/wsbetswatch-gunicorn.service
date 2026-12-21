@@ -34,6 +34,9 @@ Environment="PYTHONUNBUFFERED=1"
 RuntimeDirectory=wsbetswatch
 RuntimeDirectoryMode=0755
 
+# --no-control-socket: gunicorn (since 25.1) would create a control
+# socket in ~/.gunicorn/, which nothing uses (systemd steers by signals:
+# restart, HUP on reload, TERM on stop) and /home is read-only for the app
 ExecStart=/home/wsbetswatch/wsbetswatch_app/.venv/bin/gunicorn \
     wsbetswatch_django.wsgi:application \
     --bind unix:/run/wsbetswatch/gunicorn.sock \
@@ -47,7 +50,8 @@ ExecStart=/home/wsbetswatch/wsbetswatch_app/.venv/bin/gunicorn \
     --worker-tmp-dir /dev/shm \
     --access-logfile - \
     --error-logfile - \
-    --log-level info
+    --log-level info \
+    --no-control-socket
 
 ExecReload=/bin/kill -s HUP $MAINPID
 
@@ -59,8 +63,11 @@ KillSignal=SIGTERM
 # Security hardening: the file system is read-only for the app except
 # its data (static and media files), its logs, the socket directory and
 # /tmp. Code and venv stay read-only; the deploy writes them outside the
-# unit.
+# unit. ProtectSystem=strict leaves /home to ProtectHome=: read-only
+# keeps code, venv, .env and ~/.ssh out of the app's reach, and
+# ReadWritePaths opens data/ again.
 ProtectSystem=strict
+ProtectHome=read-only
 ReadWritePaths=/home/wsbetswatch/wsbetswatch_app/data /var/log/wsbetswatch_app /run/wsbetswatch /tmp
 
 [Install]
