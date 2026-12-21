@@ -45,8 +45,8 @@
 
 ### 39. First deploy through the new workflow (Andreas)
 
-- Andreas pushes `main` with the workflow (or starts it by hand under Actions, `workflow_dispatch`).
-- Check: all 8 steps green in `/var/log/wsbetswatch_app/deploy.log`; `/` and `/healthz/` return 200; admin login works; the unit runs from `code/`.
+- Ran 2026-12-21 10:34 UTC (884379d): all 8 steps green, readiness OK, 47 tests (6 skipped: `test_ship_lists`, dev only), no migrations; Django 6.1.4, gunicorn 26.2.0, the unit runs from `code/`; `/`, `/healthz/`, `/admin/login/` and the static files return 200.
+- Open: Andreas logs in to the admin once.
 
 ### 40. Switch the nginx aliases (Andreas)
 
@@ -84,5 +84,8 @@
 
 Discussed point by point before any step is written:
 
+- `ProtectSystem=strict` leaves `/home` writable (systemd hands `/home` to `ProtectHome=`, which the unit does not set): the gunicorn service can write `code/` and `.env`, and gunicorn 26 creates its control socket in `~/.gunicorn/`. `ProtectHome=read-only` would close it, with the control socket moved under `/run/wsbetswatch` or switched off; swxtrader's unit has the same gap.
+- The test suite of the deploy logs into the production app log (`wsbetswatch.log`, e.g. "Stock TSLA not found" warnings of the tests).
+- Every deploy prints npm's `allowScripts` warning for `@parcel/watcher` (optional dependency of sass, prebuilt binaries; its install script is not needed).
 - `data/containers/web/host-mounts/.env.production`, the old copy of the production `.env`: keep or delete (Andreas decides; never read).
 - Scraper back in operation: Reddit login data, hourly systemd timer `wsbetswatch-scrape.service`/`.timer` installed by Andreas, materialized view `reddit_hourly_ticker_aggregate` created by a `RunSQL` migration, dev data copied to production.
