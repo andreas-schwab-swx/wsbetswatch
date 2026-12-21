@@ -94,11 +94,10 @@
 
 ### 42. GitHub (Andreas)
 
-- Revoke the personal access token from `~/wsbetswatch_app/src/.git/config`; delete the secret `GHUB_TOKEN`; archive `wsbetswatch-backend`.
+- Revoke the personal access token from `~/wsbetswatch_app/src/.git/config`; delete the secrets of `wsbetswatch-backend` (`GHUB_TOKEN`, `PROD_SSH_KEY` with the key `github_ssh` that eagle1 no longer accepts, `PROD_HOST`, `PROD_USER`, `PROD_SSH_PORT`); archive `wsbetswatch-backend`.
 
 ### 43. Production (Claude, after OK)
 
-- Remove the `github_ssh` line from `authorized_keys`.
 - Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after `data/media/` is verified), `logs/` (archived in step 34).
 - Check: the site still works; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
 
