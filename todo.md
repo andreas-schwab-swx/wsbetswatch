@@ -26,8 +26,8 @@
 
 Discussed point by point before any step is written:
 
-- Major updates left out on 2026-12-21: gunicorn 27 (touches the unit's options), sass 2, `@fontsource-utils/scss` 0.3.
-- swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest); both projects are meant to run the same pins.
+- Major updates left out on 2026-12-21: sass 2 and `@fontsource-utils/scss` 0.3. sass 2 cannot build Bootstrap 5.3.9 (it changed the color functions: `Undefined operation "red(#2280b7) > 0"` in `bootstrap/scss/_functions.scss`); it waits for a Bootstrap that supports it (6.0.0-alpha.2 as of 2026-12-21). `@fontsource-utils/scss` 0.3.0 only adds the `entrypoint` mixin for v6 font packages; with sass 1.109 the built CSS is byte-identical.
+- swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest, gunicorn 26.2.0 against 27.0.1 here); both projects are meant to run the same pins.
 - `ProtectSystem=strict` leaves `/home` writable (systemd hands `/home` to `ProtectHome=`, which the unit does not set): the gunicorn service can write `code/` and `.env`, and gunicorn 26 creates its control socket in `~/.gunicorn/`. `ProtectHome=read-only` would close it, with the control socket moved under `/run/wsbetswatch` or switched off; swxtrader's unit has the same gap.
 - The test suite of the deploy logs into the production app log (`wsbetswatch.log`, e.g. "Stock TSLA not found" warnings of the tests).
 - Every deploy prints npm's `allowScripts` warning for `@parcel/watcher` (optional dependency of sass, prebuilt binaries; its install script is not needed).

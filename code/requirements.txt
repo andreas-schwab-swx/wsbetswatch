@@ -10,7 +10,7 @@ django-extensions==4.1
 
 psycopg2-binary==2.9.13
 # WSGI server (production, systemd unit wsbetswatch-gunicorn.service)
-gunicorn==26.2.0
+gunicorn==27.0.1
 
 # Web requests (stock listings download)
 requests==2.34.2
@@ -30,7 +30,6 @@ certifi==2026.11.20           # requests
 charset-normalizer==3.5.3     # requests
 defusedxml==0.7.1             # praw
 idna==3.22                    # requests
-packaging==26.4               # gunicorn
 prawcore==4.0.0               # praw
 sqlparse==0.6.1               # django
 update-checker==1.0.1         # praw
