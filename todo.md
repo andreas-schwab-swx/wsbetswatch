@@ -82,7 +82,9 @@
 
 ### 41. Check the restricted Actions key
 
-- Check: an SSH login with the Actions key (`SHA256:873k4leo/hdscLnKg8vySsQ4tv1Srw1fd5zjEZegW7w`, in `authorized_keys` with `command=` and `restrict` since 2026-12-21) and any other command still runs only `deploy.sh`; no shell, no port forwarding.
+- The private key of the Actions key (`SHA256:873k4leo/hdscLnKg8vySsQ4tv1Srw1fd5zjEZegW7w`) exists only as the secret `PROD_SSH_KEY`; if it is lost or in doubt, a new pair replaces the secret and the `authorized_keys` line.
+- Test with a throwaway key on the Mac (Claude, after OK): its public key goes into `authorized_keys` with exactly the options of the Actions line; a login with another command, with `-t` and with `-L` must still run only `deploy.sh` (no shell, no port forwarding); then the line and the key pair are removed.
+- Check: `authorized_keys` holds again only the login key and the Actions line.
 
 ## Phase 6 — Cleanup after the first successful deploy
 
