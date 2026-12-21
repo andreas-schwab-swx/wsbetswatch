@@ -28,7 +28,7 @@ Discussed point by point before any step is written:
 
 - sass 2, left out on 2026-12-21: it cannot build Bootstrap 5.3.9 (it changed the color functions: `Undefined operation "red(#2280b7) > 0"` in `bootstrap/scss/_functions.scss`); it waits for a Bootstrap that supports it (6.0.0-alpha.2 as of 2026-12-21).
 - swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest, gunicorn 26.2.0 against 27.0.1 here, `@fontsource-utils/scss` ^0.2.2 against ^0.3.0); both projects are meant to run the same pins.
-- `ProtectSystem=strict` leaves `/home` writable (systemd hands `/home` to `ProtectHome=`, which the unit does not set): the gunicorn service can write `code/` and `.env`, and gunicorn 26 creates its control socket in `~/.gunicorn/`. `ProtectHome=read-only` would close it, with the control socket moved under `/run/wsbetswatch` or switched off; swxtrader's unit has the same gap.
+- Further hardening of `wsbetswatch-gunicorn.service`: `systemd-analyze security` rates it 8.7 EXPOSED after `ProtectHome=read-only` (2026-12-21); open are e.g. `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, the `ProtectKernel*` and `ProtectControlGroups` options, `RestrictAddressFamilies`, `SystemCallFilter`. swxtrader's unit lacks `ProtectHome` as well.
 - The test suite of the deploy logs into the production app log (`wsbetswatch.log`, e.g. "Stock TSLA not found" warnings of the tests).
 - Every deploy prints npm's `allowScripts` warning for `@parcel/watcher` (optional dependency of sass, prebuilt binaries; its install script is not needed).
 - `data/containers/web/host-mounts/.env.production`, the old copy of the production `.env`: keep or delete (Andreas decides; never read).
