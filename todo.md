@@ -33,12 +33,6 @@
 
 ## Phase 4 — Prepare production
 
-### 33. Key for GitHub Actions
-
-- Andreas creates an ed25519 key pair, stores the private key as secret `PROD_SSH_KEY` and sets `PROD_HOST`, `PROD_USER` (`wsbetswatch`), `PROD_SSH_PORT` if not 22.
-- Claude (after OK) adds the public key to `~wsbetswatch/.ssh/authorized_keys` with `command="bash /home/wsbetswatch/wsbetswatch_app/docker/scripts/prod/deploy.sh",restrict`.
-- Check: the entry is the only one with that key; tested in step 41.
-
 ### 34. Sparse checkout in ~/wsbetswatch_app
 
 - Needs phases 2 and 3 pushed to `origin` (Andreas); without the workflow this push triggers nothing.
@@ -88,7 +82,7 @@
 
 ### 41. Check the restricted Actions key
 
-- Check: an SSH login with the Actions key and any other command still runs only `deploy.sh`; no shell, no port forwarding.
+- Check: an SSH login with the Actions key (`SHA256:873k4leo/hdscLnKg8vySsQ4tv1Srw1fd5zjEZegW7w`, in `authorized_keys` with `command=` and `restrict` since 2026-12-21) and any other command still runs only `deploy.sh`; no shell, no port forwarding.
 
 ## Phase 6 — Cleanup after the first successful deploy
 
