@@ -35,10 +35,11 @@
 
 ### 36. Production .env (Andreas)
 
-- Put the value of `REDDIT_USER_AGENT` in double quotes (it contains parentheses).
-- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `DATA_DIR=/home/wsbetswatch/wsbetswatch_app/data` (if it points elsewhere), `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV` and `DEBUG` (no settings module reads them; `settings_prod.py` pins `DEBUG = False`).
-- The file must work for `set -a; source` and for systemd's `EnvironmentFile`.
-- Check: `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0 (no output of values).
+- Rebuilt on 2026-12-21 from `docker/config/prod/.env.example`, line for line like the template (as dev's `.env` follows its own), with every value that is no secret filled in; the former file is `.env.old` (mode 600).
+- Andreas fills in from `.env.old`: `SECRET_KEY`, `DB_PASSWORD`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` (in double quotes, it contains parentheses), `REDDIT_USERNAME`, `REDDIT_PASSWORD`; new: `ADMIN_EMAIL`, `EMAIL_HOST_PASSWORD` (mail password of `wsbetswatch`, the SMTP login on `mail.wsbetswat.ch:587`).
+- Optional, as for swxtrader: aliases `server@wsbetswat.ch` and `noreply@wsbetswat.ch` to `wsbetswatch@wsbetswat.ch` in Virtualmin, so bounces reach a mailbox.
+- The file must work for `set -a; source` and for systemd's `EnvironmentFile`: a value with `$` or backticks in single quotes.
+- Check (Claude, no values shown): `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0; the masked file matches the template; no variable is empty.
 
 ## Phase 5 — Cut-over
 
@@ -79,6 +80,7 @@
 ### 43. Production (Claude, after OK)
 
 - Archive `logs/` to `data/backups/logs-<date>.tgz`: the old app writes `logs/wsbetswatch.log` until its `LOG_DIR` changes in step 36, so the archive is taken only now.
+- Andreas deletes `~/wsbetswatch_app/.env.old`.
 - Delete `~/wsbetswatch_app/src/`, `~/wsbetswatch_app/deploy.sh`, `staticfiles/`, `media/` (after a last `rsync -a media/ data/media/`; empty on 2026-12-21), `logs/`.
 - Check: the site still works; `git status` shows nothing untracked; `ls ~/wsbetswatch_app` shows only `.git`, `.github`, `.gitignore`, `.env`, `.venv`, `README.md`, `code`, `data`, `docker`.
 
