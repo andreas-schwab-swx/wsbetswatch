@@ -27,8 +27,7 @@
 Discussed point by point before any step is written:
 
 - sass 2, left out on 2026-12-21: it cannot build Bootstrap 5.3.9 (it changed the color functions: `Undefined operation "red(#2280b7) > 0"` in `bootstrap/scss/_functions.scss`); it waits for a Bootstrap that supports it (6.0.0-alpha.2 as of 2026-12-21).
-- swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest, gunicorn 26.2.0 against 27.0.1 here, `@fontsource-utils/scss` ^0.2.2 against ^0.3.0); both projects are meant to run the same pins.
+- swxtrader still pins the versions before 2026-12-21 (Django 6.1 and the rest, gunicorn 26.2.0 against 27.0.1 here, `@fontsource-utils/scss` ^0.2.2 against ^0.3.0, and the `allowScripts` denial of `@parcel/watcher` in `package.json`); both projects are meant to run the same pins.
 - Further hardening of `wsbetswatch-gunicorn.service`: `systemd-analyze security` rates it 8.7 EXPOSED after `ProtectHome=read-only` (2026-12-21); open are e.g. `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, the `ProtectKernel*` and `ProtectControlGroups` options, `RestrictAddressFamilies`, `SystemCallFilter`. swxtrader's unit lacks `ProtectHome` as well.
-- Every deploy prints npm's `allowScripts` warning for `@parcel/watcher` (optional dependency of sass, prebuilt binaries; its install script is not needed).
 - `data/containers/web/host-mounts/.env.production`, the old copy of the production `.env`: keep or delete (Andreas decides; never read).
 - Scraper back in operation: Reddit login data, hourly systemd timer `wsbetswatch-scrape.service`/`.timer` installed by Andreas, materialized view `reddit_hourly_ticker_aggregate` created by a `RunSQL` migration, dev data copied to production.
