@@ -43,21 +43,15 @@
 
 ## Phase 5 — Cut-over
 
-### 37. GitHub workflow
-
-- `.github/workflows/deploy.yml` as in swxtrader: on push to `main` and `workflow_dispatch`; the runner's OpenSSH; the ed25519 host key of the new eagle1 pinned (`ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzBMdH0…`, compared with the eagle1 project before pinning; swxtrader on `origin/main` still pins the old one); `timeout-minutes: 30`; secrets `PROD_SSH_KEY`, `PROD_HOST`, `PROD_USER`, `PROD_SSH_PORT`; command `bash /home/wsbetswatch/wsbetswatch_app/docker/scripts/prod/deploy.sh`.
-- Key exchange: eagle1 offers `mlkem768x25519-sha256` first and `curve25519-sha256` as fallback, so the runner's OpenSSH connects either way.
-- Written only now: its push starts the first deploy (step 39).
-- Check: `actionlint` or a YAML parse passes.
-
 ### 38. Clean venv
 
+- The workflow is committed (`.github/workflows/deploy.yml`), so the next push of `main` starts the first deploy: Andreas pushes only after this step.
 - Right before the first deploy (Claude, after OK): `python3 -m venv --clear ~/wsbetswatch_app/.venv`, `pip install -U pip wheel`; the deploy installs the requirements.
 - Check: `pip list` shows only pip and wheel.
 
 ### 39. First deploy through the new workflow (Andreas)
 
-- Andreas pushes `main` with the workflow of step 37 (or starts it by hand).
+- Andreas pushes `main` with the workflow (or starts it by hand under Actions, `workflow_dispatch`).
 - Check: all 8 steps green in `/var/log/wsbetswatch_app/deploy.log`; `/` and `/healthz/` return 200; admin login works; the unit runs from `code/`.
 
 ### 40. Switch the nginx aliases (Andreas)

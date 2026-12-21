@@ -97,3 +97,6 @@ docker/scripts/prod/tests/test_prod_deploy_readiness.sh
 # Added 2026-12-20
 docker/config/prod/nginx/wsbetswat.ch.conf
 docker/config/prod/wsbetswatch-gunicorn.service
+
+# Added 2026-12-21
+.github/workflows/deploy.yml

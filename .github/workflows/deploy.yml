@@ -1,0 +1,56 @@
+# Copyright (C) 2026 softworx by andreas schwab
+# Licensed under GPL v3 - see LICENSE file or https://www.gnu.org/licenses/
+
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to Production Server
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        # The runner's own OpenSSH: the private key reaches no third-party
+        # code, and the host key of the production server is pinned, so a
+        # server answering with another key ends the run. HOST_KEY is the
+        # ED25519 host key of eagle1 since its reinstall on 2026-12-20
+        # (SHA256:k8j31g/2qLaMYbypmvkszVRU6c+3EElqtJsK68D5cmc, recorded in
+        # the cutover log of the eagle1 project).
+        # A cut session takes the deploy with it: 30 minutes leave room for
+        # npm, migrations and the test suite.
+        timeout-minutes: 30
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          SSH_HOST: ${{ secrets.PROD_HOST }}
+          SSH_USER: ${{ secrets.PROD_USER }}
+          SSH_PORT: ${{ secrets.PROD_SSH_PORT || 22 }}
+          HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzBMdH0vB2rJnTEopWcAsKngGaRyN3ctWkLwIiGF6z8"
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf 'prod %s\n' "$HOST_KEY" > ~/.ssh/known_hosts_prod
+          # The server forces this command for the deploy key (command= in
+          # authorized_keys); naming it here keeps a restored key working.
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" \
+              -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o HostKeyAlias=prod -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=~/.ssh/known_hosts_prod \
+              -o ServerAliveInterval=30 \
+              "$SSH_USER@$SSH_HOST" bash /home/wsbetswatch/wsbetswatch_app/docker/scripts/prod/deploy.sh
+
+      - name: Notify on Success
+        if: success()
+        run: echo "Deployment completed successfully!"
+
+      - name: Notify on Failure
+        if: failure()
+        run: |
+          echo "Deployment failed!"
+          exit 1
