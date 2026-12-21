@@ -36,7 +36,7 @@
 ### 36. Production .env (Andreas)
 
 - Put the value of `REDDIT_USER_AGENT` in double quotes (it contains parentheses).
-- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `DATA_DIR=/home/wsbetswatch/wsbetswatch_app/data` (if it points elsewhere), `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV`.
+- Add `DJANGO_SETTINGS_MODULE=wsbetswatch_django.settings.settings_prod`, the mail variables of step 23; set `STATIC_ROOT=/home/wsbetswatch/wsbetswatch_app/data/staticfiles`, `MEDIA_ROOT=/home/wsbetswatch/wsbetswatch_app/data/media`, `LOG_DIR=/var/log/wsbetswatch_app`, `DATA_DIR=/home/wsbetswatch/wsbetswatch_app/data` (if it points elsewhere), `ALLOWED_HOSTS=wsbetswat.ch,www.wsbetswat.ch`, `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` both `https://wsbetswat.ch,https://www.wsbetswat.ch` (until now in `settings_prod.py`); drop `DJANGO_ENV` and `DEBUG` (no settings module reads them; `settings_prod.py` pins `DEBUG = False`).
 - The file must work for `set -a; source` and for systemd's `EnvironmentFile`.
 - Check: `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0 (no output of values).
 
