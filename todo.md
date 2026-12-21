@@ -31,16 +31,6 @@
 > with gunicorn 23.0.0 installed by hand, the old unit from the reference
 > tar. Phases 4 to 6 start from that state.
 
-## Phase 4 — Prepare production
-
-### 36. Production .env (Andreas)
-
-- Rebuilt on 2026-12-21 from `docker/config/prod/.env.example`, line for line like the template (as dev's `.env` follows its own), with every value that is no secret filled in; the former file was kept as `.env.old` until Andreas had carried the secrets over, then deleted.
-- Andreas fills in from `.env.old`: `SECRET_KEY`, `DB_PASSWORD`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` (in double quotes, it contains parentheses), `REDDIT_USERNAME`, `REDDIT_PASSWORD`; new: `ADMIN_EMAIL`, `EMAIL_HOST_PASSWORD` (mail password of `wsbetswatch`, the SMTP login on `mail.wsbetswat.ch:587`).
-- Optional, as for swxtrader: aliases `server@wsbetswat.ch` and `noreply@wsbetswat.ch` to `wsbetswatch@wsbetswat.ch` in Virtualmin, so bounces reach a mailbox.
-- The file must work for `set -a; source` and for systemd's `EnvironmentFile`: a value with `$` or backticks in single quotes.
-- Check (Claude, no values shown): `env -i bash -c 'set -a; . ~/wsbetswatch_app/.env'` exits 0; the masked file matches the template; no variable is empty.
-
 ## Phase 5 — Cut-over
 
 ### 39. First deploy through the new workflow (Andreas)
