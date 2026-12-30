@@ -30,7 +30,7 @@ jobs:
           SSH_HOST: ${{ secrets.PROD_HOST }}
           SSH_USER: ${{ secrets.PROD_USER }}
           SSH_PORT: ${{ secrets.PROD_SSH_PORT || 22 }}
-          HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzBMdH0vB2rJnTEopWcAsKngGaRyN3ctWkLwIiGF6z8"
+          HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ50hfH95zmDUAjN3wEGCvaqYj6WHP1Wm9VKxO2YK4/O"
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
